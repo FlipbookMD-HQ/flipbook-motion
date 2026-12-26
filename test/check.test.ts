@@ -1,0 +1,270 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkProject, loadScene } from "../src/index.js";
+import { project, run, tempDir } from "./helpers.js";
+
+const check = async (files: Record<string, string | Buffer>) => checkProject(await project(files));
+const FRAMING = 'framing: { "9x16": {}, "16x9": {} }\n';
+/** A silent scene: no track is needed. */
+const scene = (rest: string) => ({ "main.scene.yml": `version: 1\nduration: 5\n${FRAMING}${rest}` });
+const png = Buffer.from("89504e470d0a1a0a0000000d", "hex");
+const glb = Buffer.from("glTF\x02\0\0\0\0\0\0\0", "latin1");
+
+describe("project.yml", () => {
+  it("reports every mistake with file, line, field and fix", async () => {
+    const { ok, errors } = await check({
+      "project.yml": "version: 1\ntitel: Clip\nscenes:\n  - other.scene.yml\n",
+    });
+    expect(ok).toBe(false);
+    expect(errors).toEqual([
+      expect.objectContaining({
+        code: "PROJECT_INVALID",
+        path: "titel",
+        line: 2,
+        hint: 'Did you mean "title"?',
+      }),
+      expect.objectContaining({ code: "PROJECT_INVALID", path: "title", message: 'Missing field "title".' }),
+      expect.objectContaining({ code: "ASSET_MISSING", path: "scenes[0]", line: 4, file: "project.yml" }),
+    ]);
+  });
+
+  it("refuses a newer version without judging its fields", async () => {
+    const { errors } = await check({ "project.yml": "version: 2\nlayers: []\ntitle: x\n" });
+    expect(errors.map((e) => e.code)).toContain("VERSION_UNSUPPORTED");
+  });
+
+  it.each(["", "just text", "- a\n- b\n", "a: [1", "a: 1\na: 2\n", "title: !!js/function 'x'\nversion: 1\n"])(
+    "explains unreadable content %j",
+    async (text) =>
+      expect((await check({ "project.yml": text })).errors[0]).toMatchObject({ code: "PROJECT_INVALID" }),
+  );
+
+  it("stops YAML that repeats itself endlessly", async () => {
+    const levels = Array.from(
+      { length: 9 },
+      (_, i) => `a${i + 1}: &a${i + 1} [${Array(9).fill(`*a${i}`).join(", ")}]`,
+    );
+    const { errors } = await check({ "project.yml": `a0: &a0 [x, x]\n${levels.join("\n")}\n` });
+    expect(errors[0]?.message).toContain("repeats too much");
+  });
+
+  it("collects mistakes from the project and its scenes together", async () => {
+    const { errors } = await check({
+      "project.yml": "version: 1\nscenes: [main.scene.yml]\n",
+      ...scene("fps: 0\n"),
+    });
+    expect(errors.map((e) => e.path)).toEqual(["title", "fps"]);
+  });
+});
+
+describe("scenes", () => {
+  it("works without a track", async () => {
+    const dir = await project(scene("nodes:\n  - { id: a, type: text, space: 2d, text: Hi }\n"));
+    const { scene: loaded, timing } = await loadScene(dir);
+    expect(timing).toBeNull();
+    expect(loaded).toMatchObject({ duration: 5, fps: 30, background: "#000000" });
+  });
+
+  it("can check one scene file on its own", async () => {
+    const dir = await project(scene(""));
+    expect(await checkProject(path.join(dir, "main.scene.yml"))).toMatchObject({ ok: true, project: null });
+  });
+
+  it("warns about a missing framing and still passes", async () => {
+    const result = await check({ "main.scene.yml": 'version: 1\nduration: 5\nframing: { "9x16": {} }\n' });
+    expect(result).toMatchObject({
+      ok: true,
+      warnings: [{ code: "FRAMING_DEFAULTED", path: "framing.16x9" }],
+    });
+  });
+
+  const box = "nodes:\n  - { id: box, type: shape, space: 3d, shape: box }\n";
+  it.each([
+    ["an unknown field", "backgroud: '#000000'\n", "backgroud", 'Did you mean "background"?'],
+    ["a duration that is too long", "fps: 61\n", "fps", "at most 60"],
+    ["a wrong color", "background: blue\n", "background", "hex color"],
+    [
+      "a wrong node type",
+      "nodes: [{ id: a, type: txt, space: 2d }]\n",
+      "nodes[0].type",
+      'Did you mean "text"?',
+    ],
+    ["a repeated id", `${box}  - { id: box, type: group, space: 2d }\n`, "nodes[1].id", "its own id"],
+    ["a 2d light", "nodes: [{ id: a, type: light, space: 2d, kind: point }]\n", "nodes[0].space", "3d"],
+    [
+      "a field of another type",
+      "nodes: [{ id: a, type: group, space: 2d, text: x }]\n",
+      "nodes[0].text",
+      "Use one of",
+    ],
+    [
+      "the wrong vector size",
+      "nodes: [{ id: a, type: group, space: 2d, position: [0, 0, 0] }]\n",
+      "nodes[0].position",
+      "2 numbers",
+    ],
+    [
+      "a missing group",
+      "nodes: [{ id: a, type: group, space: 2d, parent: b }]\n",
+      "nodes[0].parent",
+      "Use one of: a",
+    ],
+    [
+      "a group inside itself",
+      "nodes: [{ id: a, type: group, space: 2d, parent: a }]\n",
+      "nodes[0].parent",
+      "Remove",
+    ],
+    [
+      "an unknown target",
+      `${box}animations: [{ target: bix.scale, keys: [{ time: 0, value: 1 }] }]\n`,
+      "animations[0].target",
+      '"box"',
+    ],
+    [
+      "an unknown property",
+      `${box}animations: [{ target: box.scael, keys: [{ time: 0, value: 1 }] }]\n`,
+      "animations[0].target",
+      '"box.scale"',
+    ],
+    [
+      "keys out of order",
+      `${box}animations: [{ target: box.scale, keys: [{ time: 1, value: 1 }, { time: 1, value: 2 }] }]\n`,
+      "animations[0].keys[1].time",
+      "after 1",
+    ],
+    [
+      "both keys and on",
+      `${box}animations: [{ target: box.scale, on: beat, keys: [] }]\n`,
+      "animations[0]",
+      "Use keys",
+    ],
+    [
+      "a field without effect",
+      `${box}animations: [{ target: box.scale, every: 2, keys: [{ time: 0, value: 1 }] }]\n`,
+      "animations[0].every",
+      "Remove",
+    ],
+    [
+      "a clip on a shape",
+      `${box}animations: [{ target: box, clip: Run, on: beat }]\n`,
+      "animations[0].clip",
+      "character",
+    ],
+  ])("explains %s", async (_name, text, at, hint) => {
+    const { errors } = await check(scene(text));
+    expect(errors[0]).toMatchObject({ code: "SCENE_INVALID", file: "main.scene.yml", path: at });
+    expect(errors[0]?.hint).toContain(hint);
+    expect(errors[0]?.line).toBeGreaterThan(0);
+  });
+
+  it("needs a track for animation linked to music", async () => {
+    const { errors } = await check(
+      scene(`${box}animations: [{ target: box.scale, on: beat, from: 1, to: 2, length: 1 }]\n`),
+    );
+    expect(errors).toEqual([expect.objectContaining({ code: "TIMING_MISSING", path: "animations[0].on" })]);
+  });
+
+  it("does not send control characters from a file to the terminal", async () => {
+    const dir = await project(scene('"\\e[2Jx": 1\n'));
+    const { code, err } = await run("check", dir);
+    expect(code).toBe(1);
+    expect([...err].some((c) => c < " " && c !== "\n")).toBe(false);
+  });
+});
+
+describe("assets and paths", () => {
+  const image = (src: string) =>
+    scene(`nodes: [{ id: a, type: image, space: 2d, src: ${JSON.stringify(src)} }]\n`);
+  const hero = (src: string) => scene(`nodes: [{ id: a, type: character, space: 3d, src: ${src} }]\n`);
+
+  it("accepts images and characters", async () => {
+    expect((await check({ ...image("assets/a.png"), "assets/a.png": png })).errors).toEqual([]);
+    expect((await check({ ...hero("a.glb"), "a.glb": glb })).errors).toEqual([]);
+  });
+
+  it.each([
+    ["ASSET_MISSING", image("nope.png")],
+    ["ASSET_UNSUPPORTED", image("project.yml")],
+    ["ASSET_UNSUPPORTED", { ...image("a.png"), "a.png": "not an image" }],
+    ["ASSET_UNSUPPORTED", { ...hero("a.glb"), "a.glb": png }],
+    ["PATH_OUTSIDE_PROJECT", image("../secret.png")],
+    ["PATH_OUTSIDE_PROJECT", image("/etc/secret.png")],
+    ["PATH_OUTSIDE_PROJECT", image("C:\\secret.png")],
+  ])("returns %s", async (code, files) => {
+    expect((await check(files)).errors).toEqual([expect.objectContaining({ code, path: "nodes[0].src" })]);
+  });
+
+  it("does not follow a link out of the project", async () => {
+    const secret = path.join(await tempDir(), "secret.png");
+    await fs.writeFile(secret, png);
+    const dir = await project(image("link.png"));
+    await fs.symlink(secret, path.join(dir, "link.png"));
+    expect((await checkProject(dir)).errors).toEqual([
+      expect.objectContaining({ code: "PATH_OUTSIDE_PROJECT" }),
+    ]);
+  });
+
+  it("refuses a character over the size limit", async () => {
+    const dir = await project({ ...hero("a.glb"), "a.glb": glb });
+    await fs.truncate(path.join(dir, "a.glb"), 101 * 1024 * 1024);
+    expect((await checkProject(dir)).errors[0]?.message).toContain("too large");
+  });
+});
+
+describe("timing", () => {
+  const edit = async (change: (timing: Record<string, unknown>) => void) => {
+    const dir = await project();
+    const file = path.join(dir, "build/beats.json");
+    const timing = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
+    change(timing);
+    await fs.writeFile(file, JSON.stringify(timing));
+    return (await checkProject(dir)).errors;
+  };
+
+  it("ignores fields added by a newer Score", async () => {
+    expect(await edit((t) => (t.extra = true))).toEqual([]);
+  });
+
+  it.each<[string, (t: Record<string, unknown>) => void]>([
+    ["missing beats", (t) => delete t.beats],
+    ["a missing version", (t) => delete t.version],
+    ["beats out of order", (t) => (t.beats as unknown[]).reverse()],
+    ["energy above 1", (t) => ((t.energy as { mix: number[] }).mix[0] = 2)],
+  ])("rejects %s", async (_name, change) => {
+    expect(await edit(change)).toEqual([
+      expect.objectContaining({ code: "TIMING_MISMATCH", file: "build/beats.json" }),
+    ]);
+  });
+
+  it("refuses a newer version", async () => {
+    expect(await edit((t) => (t.version = 2))).toEqual([
+      expect.objectContaining({ code: "VERSION_UNSUPPORTED" }),
+    ]);
+  });
+
+  it("notices changed or missing audio", async () => {
+    const dir = await project({ "build/track.wav": "changed" });
+    expect((await checkProject(dir)).errors).toEqual([expect.objectContaining({ code: "TIMING_MISMATCH" })]);
+    await fs.rm(path.join(dir, "build/track.wav"));
+    expect((await checkProject(dir)).errors).toEqual([expect.objectContaining({ code: "TIMING_MISMATCH" })]);
+  });
+
+  it("asks for an export when the timing file is not there", async () => {
+    const dir = await project();
+    await fs.rm(path.join(dir, "build"), { recursive: true });
+    const { errors } = await checkProject(dir);
+    expect(errors).toEqual([expect.objectContaining({ code: "TIMING_MISSING", path: "timing" })]);
+    expect(errors[0]?.hint).toContain("flipbook score export");
+  });
+
+  it("suggests a part name", async () => {
+    const dir = await project();
+    const file = path.join(dir, "main.scene.yml");
+    await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace("part: lead", "part: leed"));
+    expect((await checkProject(dir)).errors).toEqual([
+      expect.objectContaining({ path: "animations[2].part", hint: 'Did you mean "lead"?' }),
+    ]);
+  });
+});
