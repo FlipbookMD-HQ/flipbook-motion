@@ -16,9 +16,12 @@ try {
   run("npm", ["install", "--no-audit", "--no-fund", `./flipbook-md-motion-${version}.tgz`], dir);
   writeFileSync(
     path.join(dir, "use.mjs"),
-    `import { version } from "@flipbook-md/motion";
+    `import { readFile } from "node:fs/promises";
+import { version } from "@flipbook-md/motion";
 import { main } from "@flipbook-md/motion/cli";
 if (version !== ${JSON.stringify(version)}) throw new Error("Wrong version: " + version);
+const player = await readFile("node_modules/@flipbook-md/motion/player/player.js", "utf8");
+if (!player.includes("createPlayer")) throw new Error("The player is missing");
 if (await main(["new", "my video"])) throw new Error("new failed");
 if (await main(["check", "my video"])) throw new Error("check failed");
 `,
