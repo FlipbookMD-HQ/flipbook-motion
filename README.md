@@ -2,7 +2,7 @@
 
 2D/3D animation and video export for Flipbook, driven by the timing of a music track.
 
-**Status:** early development. It can create and check projects, and draw 2D scenes that follow a track. 3D characters, preview and video export come next.
+**Status:** early development. It can create and check projects, and draw 2D and 3D scenes, with rigged characters, that follow a track. Preview and video export come next.
 
 ## Use
 
@@ -26,12 +26,31 @@ Scene files are data. They cannot run code or read files outside the project.
 
 ## Scenes
 
-Nodes are drawn in the order of the list, so later ones are on top.
+2D nodes are drawn in the order of the list, so later ones are on top. 3D nodes are always behind them.
 
-- **Position:** from -1 to 1 across the frame, in both formats. `[0, 1]` is the middle of the top edge.
-- **Size:** one unit is half of the frame's shorter side, so a circle of `[1, 1]` fills half of it in both formats. `textSize` and positions inside a group use this unit too.
+- **3D:** positions and sizes are in meters. Y points up, and the camera of each format looks from `position` to `lookAt`.
+- **Position in 2D:** from -1 to 1 across the frame, in both formats. `[0, 1]` is the middle of the top edge.
+- **Size in 2D:** one unit is half of the frame's shorter side, so a circle of `[1, 1]` fills half of it in both formats. `textSize` and positions inside a group use this unit too.
 - **Rotation:** degrees around x, y and z. In 2D, `[0, 0, 90]` is a quarter turn to the left.
 - **Groups** move, turn, scale and fade the nodes that name them as `parent`.
+
+- **Lights** are `ambient`, `directional` or `point`. A scene without one gets a simple default light.
+
+### Characters
+
+A character is one `.glb` file (glTF 2.0) up to 100 MB, with a skeleton and at least one animation. Export it without compression and with everything inside the file. Models come in very different sizes, so you may need `scale`.
+
+```yaml
+nodes:
+  - { id: robot, type: character, space: 3d, src: assets/robot.glb, scale: 0.42, idle: Idle }
+animations:
+  - { target: robot, clip: Jump, on: beat, every: 4 }
+  - { target: robot, clip: Wave, on: note, part: bell }
+```
+
+`clip` plays one of the file's animations from its start on each beat or note. The newest one wins, after a short blend. `idle` is optional: it repeats while nothing else plays. Without it, the character keeps its last pose. A wrong name makes `check` list the names in the file.
+
+### Animations
 
 An animation changes one value of one node:
 
@@ -44,7 +63,7 @@ An animation changes one value of one node:
 
 Beats and notes start on the nearest frame, so even a very short one is seen. Before its first event, an animation rests at `to`. Only one animation can change each value; to combine two, put the node in a group and animate both.
 
-[examples/proof](examples/proof) is a 15-second scene in which almost every movement comes from its track.
+[examples/proof](examples/proof) is a 15-second scene with a robot, in which almost every movement comes from its track.
 
 ## Develop
 

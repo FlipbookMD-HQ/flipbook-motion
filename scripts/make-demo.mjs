@@ -10,13 +10,15 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const dataUrl = (file, type) => `data:${type};base64,${readFileSync(file).toString("base64")}`;
 try {
   const { scene, timing } = await loadScene(dir);
-  const images = Object.fromEntries(
-    scene.nodes.filter((node) => node.src).map(({ src }) => [src, dataUrl(path.join(dir, src), "image/*")]),
+  const assets = Object.fromEntries(
+    scene.nodes
+      .filter((node) => node.src)
+      .map(({ src }) => [src, dataUrl(path.join(dir, src), "application/octet-stream")]),
   );
   const track = path.join(dir, "build/track.wav");
   const audio = existsSync(track) ? dataUrl(track, "audio/wav") : "";
   // "<" is escaped so that no text in a scene can end the script.
-  const data = JSON.stringify({ scene, timing, images }).replaceAll("<", "\\u003c");
+  const data = JSON.stringify({ scene, timing, assets }).replaceAll("<", "\\u003c");
   const page = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
@@ -33,9 +35,9 @@ try {
 <audio controls src="${audio}"></audio>
 <script type="module">
   import { createPlayer } from "${dataUrl(path.join(root, "player/player.js"), "text/javascript")}";
-  const { scene, timing, images } = ${data};
+  const { scene, timing, assets } = ${data};
   const make = (id, format, width, height) =>
-    createPlayer(document.getElementById(id), { scene, timing, format, width, height, assetUrl: (src) => images[src] });
+    createPlayer(document.getElementById(id), { scene, timing, format, width, height, assetUrl: (src) => assets[src] });
   const players = await Promise.all([make("tall", "9x16", 1080, 1920), make("wide", "16x9", 1920, 1080)]);
   const audio = document.querySelector("audio");
   const draw = () => {

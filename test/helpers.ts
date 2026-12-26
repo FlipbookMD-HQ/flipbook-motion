@@ -33,3 +33,22 @@ export async function run(...args: string[]) {
   const code = await main(args, { out: (text) => out.push(text), err: (text) => err.push(text) });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Gltf = Record<string, any>;
+
+/** The starter's character, with optional changes to its description. */
+export async function robot(change?: (gltf: Gltf) => void): Promise<Buffer> {
+  const file = await fs.readFile("starter/assets/robot.glb");
+  if (!change) return file;
+  const size = file.readUInt32LE(12);
+  const gltf = JSON.parse(file.toString("utf8", 20, 20 + size));
+  change(gltf);
+  const text = Buffer.from(JSON.stringify(gltf));
+  const json = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, " ")]);
+  const head = Buffer.from(file.subarray(0, 20));
+  head.writeUInt32LE(json.length, 12);
+  const result = Buffer.concat([head, json, file.subarray(20 + size)]);
+  result.writeUInt32LE(result.length, 8);
+  return result;
+}

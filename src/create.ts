@@ -8,7 +8,7 @@ import { PROJECT_FILE } from "./project.js";
 
 // Both dist/ and src/ sit beside starter/.
 const STARTER = fileURLToPath(new URL("../starter/", import.meta.url));
-const FILES = ["main.scene.yml", "build/track.wav", "build/beats.json"];
+const FILES = ["main.scene.yml", "assets/robot.glb", "build/track.wav", "build/beats.json"];
 
 /** Creates the working example. The folder must be new or empty; nothing is ever overwritten. */
 export async function createProject(
@@ -45,7 +45,9 @@ export async function createProject(
   } catch (error) {
     // Undo only what this call made, so the user can simply try again.
     await Promise.all(written.map((file) => fs.rm(file, { force: true })));
-    if (written.length) await fs.rmdir(path.join(root, "build")).catch(() => {});
+    if (written.length) {
+      for (const made of ["assets", "build"]) await fs.rmdir(path.join(root, made)).catch(() => {});
+    }
     if (firstCreated) await fs.rmdir(root).catch(() => {});
     if (error instanceof MotionError) throw error;
     if (["EEXIST", "ENOTDIR"].includes(errorCode(error) ?? "")) throw taken();

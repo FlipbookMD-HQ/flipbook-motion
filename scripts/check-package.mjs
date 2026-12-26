@@ -23,6 +23,7 @@ if (version !== ${JSON.stringify(version)}) throw new Error("Wrong version: " + 
 const player = await readFile("node_modules/@flipbook-md/motion/player/player.js", "utf8");
 if (!player.includes("createPlayer")) throw new Error("The player is missing");
 if (await main(["new", "my video"])) throw new Error("new failed");
+await readFile("my video/assets/robot.glb");
 if (await main(["check", "my video"])) throw new Error("check failed");
 `,
   );
