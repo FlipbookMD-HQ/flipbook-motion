@@ -2,14 +2,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkProject, loadScene } from "../src/index.js";
-import { project, run, tempDir } from "./helpers.js";
+import { project, robot, run, tempDir } from "./helpers.js";
 
 const check = async (files: Record<string, string | Buffer>) => checkProject(await project(files));
 const FRAMING = 'framing: { "9x16": {}, "16x9": {} }\n';
 /** A silent scene: no track is needed. */
 const scene = (rest: string) => ({ "main.scene.yml": `version: 1\nduration: 5\n${FRAMING}${rest}` });
 const png = Buffer.from("89504e470d0a1a0a0000000d", "hex");
-const glb = Buffer.from("glTF\x02\0\0\0\0\0\0\0", "latin1");
+const glb = await robot();
 
 describe("project.yml", () => {
   it("reports every mistake with file, line, field and fix", async () => {
@@ -264,7 +264,7 @@ describe("timing", () => {
     const file = path.join(dir, "main.scene.yml");
     await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace("part: lead", "part: leed"));
     expect((await checkProject(dir)).errors).toEqual([
-      expect.objectContaining({ path: "animations[2].part", hint: 'Did you mean "lead"?' }),
+      expect.objectContaining({ path: "animations[4].part", hint: 'Did you mean "lead"?' }),
     ]);
   });
 });
