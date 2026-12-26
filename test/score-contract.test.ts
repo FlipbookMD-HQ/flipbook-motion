@@ -14,7 +14,7 @@ async function example(): Promise<string> {
 describe("files made by flipbook-score", () => {
   it("are read as they are", async () => {
     const dir = await example();
-    const timing = await readTiming(dir, path.join(dir, "beats.json"));
+    const { timing } = await readTiming(dir, path.join(dir, "beats.json"));
     expect(timing).toMatchObject({
       version: 1,
       duration: 1,
