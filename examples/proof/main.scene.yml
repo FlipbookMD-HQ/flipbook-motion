@@ -1,0 +1,129 @@
+# The 15-second proof: every movement comes from the track, not from a time written here.
+# First make the track, in this folder: flipbook score export
+version: 1
+duration: track
+fps: 30
+timing: build/beats.json
+background: "#0b1020"
+
+nodes:
+  # The mix glows behind everything.
+  - { id: glow, type: shape, space: 2d, shape: circle, size: [1.5, 1.5], color: "#16203f" }
+
+  # The bass is a ring: a circle with a darker one on top.
+  - { id: bass, type: shape, space: 2d, shape: circle, size: [1.1, 1.1], color: "#5566d6" }
+  - { id: hole, type: shape, space: 2d, shape: circle, size: [0.98, 0.98], color: "#0f1730" }
+
+  # Four squares turn slowly. Each string note makes them jump.
+  - { id: orbit, type: group, space: 2d }
+  - { id: strings, type: group, space: 2d, parent: orbit }
+  - {
+      id: s1,
+      type: shape,
+      space: 2d,
+      parent: strings,
+      shape: rect,
+      position: [0.76, 0],
+      size: [0.11, 0.11],
+      color: "#70d49a",
+    }
+  - {
+      id: s2,
+      type: shape,
+      space: 2d,
+      parent: strings,
+      shape: rect,
+      position: [0, 0.76],
+      size: [0.11, 0.11],
+      color: "#70d49a",
+    }
+  - {
+      id: s3,
+      type: shape,
+      space: 2d,
+      parent: strings,
+      shape: rect,
+      position: [-0.76, 0],
+      size: [0.11, 0.11],
+      color: "#70d49a",
+    }
+  - {
+      id: s4,
+      type: shape,
+      space: 2d,
+      parent: strings,
+      shape: rect,
+      position: [0, -0.76],
+      size: [0.11, 0.11],
+      color: "#70d49a",
+    }
+
+  # The kick is in the middle, with the bell inside it.
+  - { id: kick, type: shape, space: 2d, shape: circle, size: [0.5, 0.5], color: "#7c9cff" }
+  - { id: bell, type: shape, space: 2d, shape: circle, size: [0.3, 0.3], color: "#ffd166", opacity: 0 }
+
+  # The snare flashes two bars, and the hi-hat a thin line.
+  - { id: snare, type: group, space: 2d }
+  - {
+      id: top,
+      type: shape,
+      space: 2d,
+      parent: snare,
+      shape: rect,
+      position: [0, 0.94],
+      size: [1.4, 0.05],
+      color: "#ff6b8b",
+    }
+  - {
+      id: bottom,
+      type: shape,
+      space: 2d,
+      parent: snare,
+      shape: rect,
+      position: [0, -0.94],
+      size: [1.4, 0.05],
+      color: "#ff6b8b",
+    }
+  - {
+      id: hat,
+      type: shape,
+      space: 2d,
+      shape: rect,
+      position: [0, -0.8],
+      size: [0.8, 0.012],
+      color: "#f3f6ff",
+    }
+
+  - {
+      id: title,
+      type: text,
+      space: 2d,
+      text: "Made with math",
+      position: [0, 0.8],
+      textSize: 0.17,
+      color: "#f3f6ff",
+    }
+
+animations:
+  - { target: glow.scale, on: energy, part: mix, from: 0.85, to: 1.25 }
+  - { target: bass.scale, on: energy, part: bass, from: 0.9, to: 1.08 }
+  - { target: orbit.rotation, keys: [{ time: 0, value: [0, 0, 0] }, { time: 15, value: [0, 0, -180] }] }
+  - { target: strings.scale, on: note, part: strings, from: 1.12, to: 1, length: 0.25, ease: out }
+  - { target: kick.scale, on: note, part: kick, from: 1.5, to: 1, length: 0.3, ease: out }
+  - { target: bell.opacity, on: note, part: bell, from: 1, to: 0, length: 0.6, ease: out }
+  - { target: snare.opacity, on: note, part: snare, from: 1, to: 0, length: 0.3, ease: out }
+  - { target: hat.opacity, on: note, part: hat, from: 1, to: 0.1, length: 0.08 }
+  # The title arrives with the last chord and fades with it.
+  - { target: title.opacity, on: note, part: last-low, from: 1, to: 0, length: 2, ease: in }
+
+framing:
+  "9x16":
+    nodes:
+      title: { position: [0, 0.68] }
+      hat: { position: [0, -0.62] }
+  "16x9":
+    nodes:
+      title: { position: [0, 0.84] }
+      glow: { scale: 0.9 }
+      orbit: { scale: 0.8 }
+      hat: { position: [0, -0.86] }
