@@ -33,8 +33,25 @@ export interface SceneState {
   nodes: NodeState[];
 }
 
-/** Shows a character of about two meters. */
-const CAMERA = { position: [0, 1.4, 5], lookAt: [0, 1, 0], fov: 40 };
+type Camera = SceneState["camera"];
+
+/** Shows a character of about two meters, in the widescreen format. */
+const CAMERA: Camera = { position: [0, 1.4, 5], lookAt: [0, 1, 0], fov: 40 };
+
+/**
+ * The camera of a format. Without its own, it uses the other format's, or a default.
+ *
+ * `fov` is measured from top to bottom, so a vertical camera shows even more in widescreen. The other
+ * way around it would cut off the sides, so the view widens until the middle square is still seen.
+ */
+function cameraFor({ framing }: Scene, format: Format): Camera {
+  const own = framing[format]?.camera;
+  if (own) return own;
+  if (format === "16x9") return framing["9x16"]?.camera ?? CAMERA;
+  const wide = framing["16x9"]?.camera ?? CAMERA;
+  const half = Math.atan((Math.tan((wide.fov * Math.PI) / 360) * 16) / 9);
+  return { ...wide, fov: (half * 360) / Math.PI };
+}
 
 /** Two times closer than this are the same moment. */
 const SAME = 1e-9;
@@ -168,10 +185,9 @@ function prepareNode(node: SceneNode, scene: Scene, timing: TimingMap | null) {
 export function prepare(scene: Scene, timing: TimingMap | null) {
   const nodes = scene.nodes.map((node) => prepareNode(node, scene, timing));
   return (time: number, format: Format): SceneState => {
-    const camera = scene.framing[format]?.camera ?? CAMERA;
     return {
       background: scene.background,
-      camera,
+      camera: cameraFor(scene, format),
       nodes: nodes.map((stateAt) => stateAt(time, format)),
     };
   };
