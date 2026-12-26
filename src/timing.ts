@@ -61,8 +61,11 @@ async function sha256(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
-/** Reads a timing map and checks that it belongs to the audio beside it. */
-export async function readTiming(root: string, absolute: string): Promise<TimingMap> {
+/** Reads a timing map and finds the audio beside it, which must be the one it was made for. */
+export async function readTiming(
+  root: string,
+  absolute: string,
+): Promise<{ timing: TimingMap; audio: string }> {
   const file = relativeTo(root, absolute);
   const reader = new FieldReader("TIMING_MISMATCH", file);
   const again = "Export the track again with: flipbook score export.";
@@ -92,6 +95,6 @@ export async function readTiming(root: string, absolute: string): Promise<Timing
   if (audio && (await sha256(audio)) !== data.audio.sha256.toLowerCase()) {
     reader.add(["audio", "sha256"], "The audio has changed since this timing map was made.", again);
   }
-  if (reader.issues.length) throw new MotionError(reader.issues);
-  return data;
+  if (!audio || reader.issues.length) throw new MotionError(reader.issues);
+  return { timing: data, audio };
 }

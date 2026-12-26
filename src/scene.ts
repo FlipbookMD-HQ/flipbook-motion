@@ -458,6 +458,8 @@ export interface LoadedScene {
   scene: Scene;
   timing: TimingMap | null;
   warnings: Issue[];
+  /** Absolute paths of the files that the scene uses. */
+  sources: { root: string; audio: string | null; assets: Record<string, string> };
   /** Why nodes were left out. Always empty without `skipBroken`. */
   skipped: Issue[];
 }
@@ -499,6 +501,7 @@ async function readScene(
   const framing = readFraming(from, nodes, reader);
 
   let timing: TimingMap | null = null;
+  let audio: string | null = null;
   const timingFile = reader.string(from, "timing", [], 500);
   if (timingFile) {
     const missing = {
@@ -508,7 +511,7 @@ async function readScene(
     const found = await resolveInside(root, timingFile, reader, ["timing"], missing);
     if (found) {
       try {
-        timing = await readTiming(root, found);
+        ({ timing, audio } = await readTiming(root, found));
       } catch (error) {
         if (!(error instanceof MotionError)) throw error;
         reader.issues.push(...error.issues);
@@ -567,6 +570,11 @@ async function readScene(
     scene: { version: 1, duration, fps, background, nodes: usable, animations, framing },
     timing,
     warnings,
+    sources: {
+      root,
+      audio,
+      assets: Object.fromEntries(usable.flatMap(({ src }) => (src ? [[src, path.resolve(root, src)]] : []))),
+    },
     skipped: skipBroken ? skipped : [],
   };
 }
