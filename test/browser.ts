@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll } from "vitest";
-import type { Format, Scene } from "../src/index.js";
+import type { Format, Scene, SceneNode } from "../src/index.js";
 import type { createPlayer } from "../src/player/index.js";
 import type { TimingMap } from "../src/timing.js";
+import { robot } from "./helpers.js";
 
 type Player = Awaited<ReturnType<typeof createPlayer>>;
 declare global {
@@ -110,3 +111,20 @@ export function find({ data, width }: Frame, matches: (r: number, g: number, b: 
   }
   return { ...box, width: box.right - box.left + 1, height: box.bottom - box.top + 1 };
 }
+
+/** A short scene without a track. The nodes are called n0, n1 and so on. */
+export const scene = (nodes: Partial<SceneNode>[], more: Partial<Scene> = {}): Scene => ({
+  version: 1,
+  duration: 2,
+  fps: 30,
+  background: "#102030",
+  nodes: nodes.map((node, i) => ({ id: `n${i}`, type: "shape", space: "2d", ...node }) as SceneNode),
+  animations: [],
+  framing: {},
+  ...more,
+});
+
+export const isRed = (r: number, g: number, b: number) => r > 200 && g < 60 && b < 60;
+export const isLight = (r: number, g: number, b: number) => r > 180 && g > 180 && b > 180;
+/** The files that the starter needs. */
+export const assets = async () => ({ "assets/robot.glb": await robot() });
