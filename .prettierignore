@@ -1,3 +1,4 @@
 dist/
 package-lock.json
 starter/build/beats.json
+test/fixtures/score/beats.json
