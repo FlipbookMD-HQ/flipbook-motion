@@ -527,6 +527,7 @@ async function readScene(
   }
   if (timing) checkParts(placed, timing, reader);
   checkConflicts(placed, reader);
+  checkLayouts(placed, framing, reader);
 
   let duration = timing?.duration ?? 0;
   if (from.duration !== "track") {
@@ -545,13 +546,22 @@ async function readScene(
   if (reader.issues.length) throw new MotionError(reader.issues);
 
   const animations = placed.map(({ animation }) => animation);
-  const warnings = FORMATS.filter((format) => !framing[format]).map((format): Issue => ({
-    code: "FRAMING_DEFAULTED",
-    message: `There is no framing for ${format}, so a default is used.`,
-    hint: "Add framing to choose the camera and layout.",
-    file,
-    path: `framing.${format}`,
-  }));
+  const needsCamera = nodes.some((node) => node.space === "3d" && node.type !== "light");
+  const warnings = FORMATS.flatMap((format): Issue[] => {
+    const own = framing[format];
+    if (own && (own.camera || !needsCamera)) return [];
+    const other = FORMATS.find((name) => framing[name]?.camera);
+    const camera = other ? `the camera of ${other}` : "a default camera";
+    return [
+      {
+        code: "FRAMING_DEFAULTED",
+        message: `There is no ${own ? "camera" : "framing"} for ${format}, so it uses ${needsCamera ? camera : "the scene's own layout"}.`,
+        hint: own ? "Add a camera to choose the view." : "Add framing to choose the camera and layout.",
+        file,
+        path: own ? `framing.${format}.camera` : `framing.${format}`,
+      },
+    ];
+  });
   const usable = nodes.filter((node) => !broken.has(node.id));
   return {
     scene: { version: 1, duration, fps, background, nodes: usable, animations, framing },
@@ -576,6 +586,25 @@ function checkConflicts(placed: { animation: Animation; at: FieldPath }[], reade
       );
     } else {
       first.set(target, at);
+    }
+  }
+}
+
+/** An animation decides where its node is, so a layout for the same node would silently do nothing. */
+function checkLayouts(
+  placed: { animation: Animation; at: FieldPath }[],
+  framing: Scene["framing"],
+  reader: FieldReader,
+) {
+  for (const { animation, at } of placed) {
+    if (animation.property !== "position") continue;
+    for (const format of FORMATS) {
+      if (!framing[format]?.nodes[animation.node]?.position) continue;
+      reader.add(
+        ["framing", format, "nodes", animation.node, "position"],
+        `This has no effect, because ${formatPath(at)} changes the position of ${quote(animation.node)}.`,
+        "Put the node in a group, then set the group's position here.",
+      );
     }
   }
 }

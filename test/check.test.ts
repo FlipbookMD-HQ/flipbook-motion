@@ -71,6 +71,41 @@ describe("scenes", () => {
     expect(await checkProject(path.join(dir, "main.scene.yml"))).toMatchObject({ ok: true, project: null });
   });
 
+  it("says which camera is used when a 3D scene has none for a format", async () => {
+    const box = "nodes: [{ id: box, type: shape, space: 3d, shape: box }]\n";
+    const camera = "camera: { position: [0, 1, 5], lookAt: [0, 1, 0] }";
+    const warnings = async (framing: string) =>
+      (await check({ "main.scene.yml": `version: 1\nduration: 5\n${box}framing: ${framing}\n` })).warnings;
+    expect(await warnings(`{ "9x16": { ${camera} }, "16x9": { ${camera} } }`)).toEqual([]);
+    expect(await warnings(`{ "9x16": {}, "16x9": { ${camera} } }`)).toEqual([
+      expect.objectContaining({
+        code: "FRAMING_DEFAULTED",
+        path: "framing.9x16.camera",
+        message: expect.stringContaining("the camera of 16x9"),
+      }),
+    ]);
+    const none = await warnings("{}");
+    expect(none.map((warning) => warning.path)).toEqual(["framing.9x16", "framing.16x9"]);
+    expect(none[0]!.message).toContain("a default camera");
+  });
+
+  it("refuses a layout position that an animation would replace", async () => {
+    const { errors } = await check({
+      "main.scene.yml": `version: 1
+duration: 5
+nodes: [{ id: dot, type: shape, space: 2d, shape: circle }]
+animations: [{ target: dot.position, keys: [{ time: 0, value: [0, 0] }] }]
+framing: { "9x16": { nodes: { dot: { position: [0, 0.5] } } }, "16x9": { nodes: { dot: { scale: 2 } } } }
+`,
+    });
+    expect(errors).toEqual([
+      expect.objectContaining({
+        path: "framing.9x16.nodes.dot.position",
+        message: expect.stringContaining("animations[0]"),
+      }),
+    ]);
+  });
+
   it("warns about a missing framing and still passes", async () => {
     const result = await check({ "main.scene.yml": 'version: 1\nduration: 5\nframing: { "9x16": {} }\n' });
     expect(result).toMatchObject({

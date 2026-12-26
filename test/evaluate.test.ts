@@ -137,14 +137,42 @@ describe("evaluate", () => {
     expect(evaluate(film, timing, 0.5, "9x16").nodes[1]!.clipBefore).toBeUndefined();
   });
 
-  it("uses the camera of each format, or a default one", () => {
+  describe("camera", () => {
     const camera = { position: [1, 2, 3], lookAt: [0, 0, 0], fov: 50 };
-    const film = scene([], { framing: { "9x16": { camera, nodes: {} } } });
-    expect(evaluate(film, null, 0, "9x16").camera).toEqual(camera);
-    expect(evaluate(film, null, 0, "16x9").camera).toEqual({
-      position: [0, 1.4, 5],
-      lookAt: [0, 1, 0],
-      fov: 40,
+    const cameras = (framing: Scene["framing"]) =>
+      (["9x16", "16x9"] as const).map((format) => evaluate(scene([], { framing }), null, 0, format).camera);
+    /** Half the width and height that a camera sees at one meter. */
+    const sees = (fov: number, aspect: number) => {
+      const up = Math.tan((fov * Math.PI) / 360);
+      return [up * aspect, up];
+    };
+
+    it("belongs to one format only", () => {
+      const other = { ...camera, position: [9, 9, 9] };
+      const before = cameras({ "9x16": { camera, nodes: {} }, "16x9": { camera: other, nodes: {} } });
+      expect(before).toEqual([camera, other]);
+      const after = cameras({
+        "9x16": { camera: { ...camera, fov: 20 }, nodes: {} },
+        "16x9": { camera: other, nodes: {} },
+      });
+      expect(after[1]).toEqual(other);
+    });
+
+    it("of 9x16 also shows all of its view in 16x9", () => {
+      expect(cameras({ "9x16": { camera, nodes: {} } })).toEqual([camera, camera]);
+    });
+
+    it.each([
+      ["of 16x9", { "16x9": { camera, nodes: {} } }],
+      ["by default", {}],
+    ])("%s keeps the middle square in 9x16", (_, framing) => {
+      const [tall, wide] = cameras(framing);
+      expect(tall).toEqual({ ...wide, fov: expect.any(Number) });
+      expect(sees(tall!.fov, 9 / 16)[0]).toBeCloseTo(sees(wide!.fov, 16 / 9)[1]!, 9);
+    });
+
+    it("stays valid when a very wide camera is adjusted", () => {
+      expect(cameras({ "16x9": { camera: { ...camera, fov: 170 }, nodes: {} } })[0]!.fov).toBeLessThan(180);
     });
   });
 
@@ -162,6 +190,19 @@ describe("evaluate", () => {
       scale: 1,
       visible: false,
     });
+  });
+
+  it("shows a change to the shared scene in both formats", () => {
+    const framed = scene([], {
+      framing: { "9x16": { nodes: { dot: { scale: 2 } } }, "16x9": { nodes: {} } },
+    });
+    framed.nodes[0]!.color = "#00ff00";
+    framed.nodes[0]!.scale = 5;
+    const states = (["9x16", "16x9"] as const).map((format) => evaluate(framed, timing, 0, format).nodes[0]);
+    expect(states).toEqual([
+      expect.objectContaining({ color: "#00ff00", scale: 10 }),
+      expect.objectContaining({ color: "#00ff00", scale: 5 }),
+    ]);
   });
 
   it("does not depend on order or on earlier calls", () => {

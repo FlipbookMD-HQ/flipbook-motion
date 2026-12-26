@@ -36,6 +36,27 @@ Scene files are data. They cannot run code or read files outside the project.
 
 - **Lights** are `ambient`, `directional` or `point`. A scene without one gets a simple default light.
 
+### Framing
+
+One scene makes both videos. `framing` holds what is different in each:
+
+```yaml
+framing:
+  "9x16":
+    camera: { position: [0, 1.5, 6.5], lookAt: [0, 1, 0], fov: 40 }
+    nodes:
+      title: { position: [0, 0.74] }
+  "16x9":
+    camera: { position: [0, 1.6, 6.2], lookAt: [0, 1.15, 0], fov: 36 }
+    nodes:
+      title: { position: [0, 0.84], scale: 0.8 }
+```
+
+- **Camera:** `fov` is the angle from top to bottom, in degrees. If only one format has a camera, the other uses it too. In 9:16 the view then widens, so the middle of the picture is not cut off.
+- **Nodes:** change a node's `position`, `scale` or `visible` in one format. `scale` multiplies the node's own scale, so its animations keep working. To move a node whose position is animated, put it in a group and move the group.
+
+`check` warns when a format uses a default. Text and objects may go outside the frame, because some scenes do that on purpose.
+
 ### Characters
 
 A character is one `.glb` file (glTF 2.0) up to 100 MB, with a skeleton and at least one animation. Export it without compression and with everything inside the file. Models come in very different sizes, so you may need `scale`.
