@@ -1,0 +1,47 @@
+# A 2D scene that follows the example track in build/.
+# Check it with: flipbook motion check
+version: 1
+duration: track
+fps: 30
+timing: build/beats.json
+background: "#0b1020"
+
+nodes:
+  - { id: halo, type: shape, space: 2d, shape: circle, position: [0, 0], size: [0.9, 0.9], color: "#2a3652" }
+  - { id: pulse, type: shape, space: 2d, shape: circle, position: [0, 0], size: [0.5, 0.5], color: "#7c9cff" }
+  - {
+      id: title,
+      type: text,
+      space: 2d,
+      text: "Hello, Motion",
+      position: [0, 0.7],
+      textSize: 0.14,
+      color: "#f3f6ff",
+    }
+  - {
+      id: bar,
+      type: shape,
+      space: 2d,
+      shape: rect,
+      position: [0, -0.75],
+      size: [1.2, 0.02],
+      color: "#70d49a",
+    }
+
+animations:
+  # On every beat, the circle jumps in size and settles back.
+  - { target: pulse.scale, on: beat, every: 1, from: 1.3, to: 1, length: 0.35, ease: out }
+  # The background circle grows with the loudness of the music.
+  - { target: halo.scale, on: energy, part: mix, from: 0.8, to: 1.4 }
+  # Each lead note flashes the bar.
+  - { target: bar.opacity, on: note, part: lead, from: 1, to: 0.3, length: 0.25, ease: out }
+  # The title fades in at fixed times.
+  - { target: title.opacity, keys: [{ time: 0, value: 0 }, { time: 0.8, value: 1, ease: out }] }
+
+framing:
+  "9x16":
+    nodes:
+      title: { position: [0, 0.6] }
+  "16x9":
+    nodes:
+      title: { position: [0, 0.75], scale: 0.8 }
