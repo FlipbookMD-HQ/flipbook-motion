@@ -10,6 +10,7 @@ export type IssueCode =
   | "TIMING_MISSING"
   | "TIMING_MISMATCH"
   | "WRITE_FAILED"
+  | "PORT_IN_USE"
   | "USAGE_INVALID"
   | "FRAMING_DEFAULTED";
 

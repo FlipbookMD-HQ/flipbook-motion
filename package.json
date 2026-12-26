@@ -34,7 +34,7 @@
     "build": "tsup && npm run build:player",
     "build:player": "tsup --silent --config tsup.player.config.ts",
     "test": "npm run build:player && vitest run",
-    "demo": "npm run build && node scripts/make-demo.mjs",
+    "cli": "node -e \"import('./dist/cli.js').then(async ({ main }) => (process.exitCode = await main(process.argv.slice(1))))\" --",
     "test:package": "node scripts/check-package.mjs",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",

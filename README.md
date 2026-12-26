@@ -2,7 +2,7 @@
 
 2D/3D animation and video export for Flipbook, driven by the timing of a music track.
 
-**Status:** early development. It can create and check projects, and draw 2D and 3D scenes, with rigged characters, that follow a track. Preview and video export come next.
+**Status:** early development. It can create and check projects, and draw 2D and 3D scenes, with rigged characters, that follow a track. You can preview them with sound. Video export comes next.
 
 ## Use
 
@@ -23,6 +23,19 @@ A project is a folder of plain files:
 | `build/track.wav`  | The track                                         |
 
 Scene files are data. They cannot run code or read files outside the project.
+
+## Preview
+
+```bash
+flipbook motion preview                  # the project in this folder
+flipbook motion preview --format 9x16    # only the vertical format
+```
+
+The scene opens in your browser with its track. Press Play or Space, drag the slider, or use the left and right arrows to move one frame. Saved changes appear by themselves. If a file has a mistake, the last good picture stays and the message says what to fix.
+
+The picture follows the sound. On a slow computer the preview skips frames, but the exported video has all of them.
+
+The preview runs only on your computer, and its address holds a secret that is new each time. Use `--port` to choose a port and `--no-open` to only print the address.
 
 ## Scenes
 
@@ -95,7 +108,7 @@ npm install
 npx playwright install chromium   # once, for the drawing tests
 npm run lint && npm run typecheck && npm test
 npm run test:package   # builds, packs, installs in an empty folder and runs
-npm run demo -- examples/proof   # a page that plays a project; export its track first
+npm run cli -- preview examples/proof   # any command, from this repo; build first, and export the track
 ```
 
 The plan is in the `flipbook-plan` repo, starting at `stories/US-50`.

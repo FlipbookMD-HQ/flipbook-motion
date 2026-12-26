@@ -1,13 +1,16 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { createProject } from "./create.js";
+import { spawn } from "node:child_process";
 import { formatIssue, type Issue, MotionError } from "./issues.js";
-import { checkProject } from "./scene.js";
+import { startPreview } from "./preview.js";
+import { checkProject, type Format, FORMATS } from "./scene.js";
 
 const HELP = `Flipbook Motion
 
 Usage:
   flipbook motion new <folder> [--title <text>]
   flipbook motion check [path] [--json]
+  flipbook motion preview [path] [--format 9x16|16x9] [--port <number>] [--no-open]
 
 path is a project folder or a .scene.yml file. It defaults to the current folder.`;
 
@@ -54,6 +57,50 @@ async function check(args: string[], { out, err }: Output): Promise<number> {
   return ok ? 0 : 1;
 }
 
+function openBrowser(url: string) {
+  const [command, args] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+        : ["xdg-open", [url]];
+  // The address is printed too, so a computer without a browser is not a problem.
+  spawn(command as string, args as string[], { stdio: "ignore", detached: true })
+    .on("error", () => {})
+    .unref();
+}
+
+async function preview(args: string[], { out, err }: Output): Promise<number> {
+  const { values, positionals } = parse(args, {
+    format: { type: "string" },
+    port: { type: "string" },
+    "no-open": { type: "boolean" },
+  });
+  if (positionals.length > 1) throw usage("Preview one path at a time.");
+  const format = values.format as Format | undefined;
+  if (format !== undefined && !FORMATS.includes(format)) throw usage("The format must be 9x16 or 16x9.");
+  const port = values.port === undefined ? 0 : Number(values.port);
+  if (values.port === "" || !Number.isInteger(port) || port < 0 || port > 65535) {
+    throw usage("The port must be a whole number from 0 to 65535.");
+  }
+  const { url, close } = await startPreview(positionals[0] ?? ".", {
+    format,
+    port,
+    onUpdate({ first, errors, warnings }) {
+      for (const warning of warnings) err(`  Warning ${formatIssue(warning)}`);
+      for (const error of errors) err(`  Error ${formatIssue(error)}`);
+      if (!first && !errors.length) out("  Updated.");
+    },
+  });
+  out(`\n  Flipbook Motion preview: ${url}\n  Saved changes appear by themselves. Press Ctrl+C to stop.\n`);
+  if (!values["no-open"]) openBrowser(url);
+  await new Promise<void>((resolve) => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
+  });
+  await close();
+  return 0;
+}
+
 /** Runs `flipbook motion <args>` and returns the exit code. The flipbook CLI calls this. */
 export async function main(
   args: string[],
@@ -63,6 +110,7 @@ export async function main(
   try {
     if (command === "new") return await create(rest, output);
     if (command === "check") return await check(rest, output);
+    if (command === "preview") return await preview(rest, output);
     if (!command || ["help", "--help", "-h"].includes(command)) {
       output.out(HELP);
       return 0;

@@ -221,6 +221,8 @@ export async function createRenderer(
         });
       }
       webgl.dispose();
+      // Browsers allow only a few contexts, so give this one back now. The canvas cannot be used again.
+      webgl.forceContextLoss();
     },
   };
 }

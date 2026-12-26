@@ -17,7 +17,7 @@ try {
   writeFileSync(
     path.join(dir, "use.mjs"),
     `import { readFile } from "node:fs/promises";
-import { version } from "@flipbook-md/motion";
+import { startPreview, version } from "@flipbook-md/motion";
 import { main } from "@flipbook-md/motion/cli";
 if (version !== ${JSON.stringify(version)}) throw new Error("Wrong version: " + version);
 const player = await readFile("node_modules/@flipbook-md/motion/player/player.js", "utf8");
@@ -25,6 +25,13 @@ if (!player.includes("createPlayer")) throw new Error("The player is missing");
 if (await main(["new", "my video"])) throw new Error("new failed");
 await readFile("my video/assets/robot.glb");
 if (await main(["check", "my video"])) throw new Error("check failed");
+const { url, close } = await startPreview("my video");
+const page = await fetch(url, { redirect: "manual" });
+if (page.status !== 303) throw new Error("preview failed");
+const headers = { cookie: page.headers.get("set-cookie").split(";")[0] };
+const script = await fetch(new URL("/preview.js", url), { headers });
+if (!script.ok || !(await script.text()).includes("/player.js")) throw new Error("The preview page is missing");
+await close();
 `,
   );
   console.log(run(process.execPath, ["use.mjs"], dir));
