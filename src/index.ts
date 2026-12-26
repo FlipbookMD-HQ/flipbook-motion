@@ -2,6 +2,7 @@ import pkg from "../package.json" with { type: "json" };
 
 export const version: string = pkg.version;
 export { createProject } from "./create.js";
+export { evaluate, type NodeState, type SceneState } from "./evaluate.js";
 export { formatIssue, type Issue, type IssueCode, MotionError } from "./issues.js";
 export type { Project } from "./project.js";
 export {

@@ -39,6 +39,9 @@ jobs:
       - name: Check types
         run: npm run typecheck
 
+      - name: Install Chromium for the drawing tests
+        run: npx playwright install --with-deps --only-shell chromium
+
       - name: Unit tests
         run: npm test
 

@@ -1,0 +1,4 @@
+version: 1
+title: Flipbook proof
+score: track.score.yml
+scenes: [main.scene.yml]

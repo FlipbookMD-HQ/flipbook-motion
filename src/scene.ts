@@ -1,6 +1,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { type FieldPath, FieldReader, type Fields, isColor, isVector, quote, suggest } from "./fields.js";
+import {
+  type FieldPath,
+  FieldReader,
+  type Fields,
+  formatPath,
+  isColor,
+  isVector,
+  quote,
+  suggest,
+} from "./fields.js";
 import { readYaml, relativeTo, resolveInside } from "./files.js";
 import { type Issue, MotionError } from "./issues.js";
 import { locate, type Project } from "./project.js";
@@ -464,6 +473,7 @@ async function readScene(root: string, absolute: string): Promise<LoadedScene> {
     }
   }
   if (timing) checkParts(placed, timing, reader);
+  checkConflicts(placed, reader);
 
   let duration = timing?.duration ?? 0;
   if (from.duration !== "track") {
@@ -490,6 +500,25 @@ async function readScene(root: string, absolute: string): Promise<LoadedScene> {
     path: `framing.${format}`,
   }));
   return { scene: { version: 1, duration, fps, background, nodes, animations, framing }, timing, warnings };
+}
+
+/** A finished animation keeps its last value, so two of them on one value would always compete. */
+function checkConflicts(placed: { animation: Animation; at: FieldPath }[], reader: FieldReader) {
+  const first = new Map<string, FieldPath>();
+  for (const { animation, at } of placed) {
+    if (!animation.property) continue;
+    const target = `${animation.node}.${animation.property}`;
+    const other = first.get(target);
+    if (other) {
+      reader.add(
+        [...at, "target"],
+        `${formatPath(other)} and ${formatPath(at)} both change ${quote(target)}.`,
+        "Keep one of them, or put the node in a group and animate the group.",
+      );
+    } else {
+      first.set(target, at);
+    }
+  }
 }
 
 function checkParts(
