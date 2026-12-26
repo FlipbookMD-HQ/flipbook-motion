@@ -125,6 +125,29 @@ describe("evaluate", () => {
     ]);
   });
 
+  it("knows which clip was interrupted, and repeats the idle one", () => {
+    const clip = { node: "hero", source: "beat", every: 2, offset: 0, clip: "Jump" } as Animation;
+    const film = scene([clip]);
+    film.nodes[1]!.idle = "Idle";
+    expect(evaluate(film, timing, 1.25, "9x16").nodes[1]).toMatchObject({
+      clip: { name: "Jump", time: 0.25 },
+      clipBefore: { name: "Jump", time: 1.25 },
+      idle: { name: "Idle", time: 1.25 },
+    });
+    expect(evaluate(film, timing, 0.5, "9x16").nodes[1]!.clipBefore).toBeUndefined();
+  });
+
+  it("uses the camera of each format, or a default one", () => {
+    const camera = { position: [1, 2, 3], lookAt: [0, 0, 0], fov: 50 };
+    const film = scene([], { framing: { "9x16": { camera, nodes: {} } } });
+    expect(evaluate(film, null, 0, "9x16").camera).toEqual(camera);
+    expect(evaluate(film, null, 0, "16x9").camera).toEqual({
+      position: [0, 1.4, 5],
+      lookAt: [0, 1, 0],
+      fov: 40,
+    });
+  });
+
   it("applies the layout of each format", () => {
     const framed = scene([pulse({})], {
       framing: { "16x9": { nodes: { dot: { position: [0.5, 0], scale: 0.5, visible: false } } } },
@@ -159,7 +182,7 @@ describe("scene links", () => {
     await fs.writeFile(file, text.replace("\nframing:", extra));
     await expect(loadScene(dir)).rejects.toMatchObject({
       issues: [
-        { code: "SCENE_INVALID", message: 'animations[0] and animations[4] both change "pulse.scale".' },
+        { code: "SCENE_INVALID", message: 'animations[3] and animations[6] both change "pulse.scale".' },
       ],
     });
   });
@@ -168,7 +191,10 @@ describe("scene links", () => {
     const { scene: starter, timing: track } = await loadScene(await project());
     const starts = (map: TimingMap) => {
       const frames = Array.from({ length: 60 }, (_, frame) => frame);
-      return frames.filter((frame) => evaluate(starter, map, frame / FPS, "9x16").nodes[1]!.scale === 1.3);
+      return frames.filter(
+        (frame) =>
+          evaluate(starter, map, frame / FPS, "9x16").nodes.find(({ id }) => id === "pulse")!.scale === 1.3,
+      );
     };
     expect(starts(track!)).toEqual([0, 15, 30, 45]);
     const slower = { ...track!, beats: track!.beats.map((beat) => ({ ...beat, time: beat.time * 1.5 })) };

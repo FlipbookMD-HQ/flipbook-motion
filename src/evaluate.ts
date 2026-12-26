@@ -12,16 +12,29 @@ export interface NodeState {
   visible: boolean;
   color?: string;
   intensity?: number;
-  /** The clip a character plays, and the seconds since it began. */
-  clip?: { name: string; time: number };
+  /** The clip a character plays. It may have finished already. */
+  clip?: ClipState;
+  /** The clip that `clip` interrupted, so that one can blend into the other. */
+  clipBefore?: ClipState;
+  /** The clip a character repeats while no other plays. */
+  idle?: ClipState;
+}
+
+export interface ClipState {
+  name: string;
+  /** Seconds since it began. */
+  time: number;
 }
 
 export interface SceneState {
   background: string;
-  camera?: { position: number[]; lookAt: number[]; fov: number };
+  camera: { position: number[]; lookAt: number[]; fov: number };
   /** In the order of the scene. */
   nodes: NodeState[];
 }
+
+/** Shows a character of about two meters. */
+const CAMERA = { position: [0, 1.4, 5], lookAt: [0, 1, 0], fov: 40 };
 
 /** Two times closer than this are the same moment. */
 const SAME = 1e-9;
@@ -103,16 +116,23 @@ function animated(animation: Animation, timing: TimingMap | null, fps: number): 
 }
 
 function clips(animations: Animation[], timing: TimingMap | null, fps: number) {
-  const found = animations.flatMap((animation) =>
-    "clip" in animation ? [{ name: animation.clip, times: eventTimes(animation, timing, fps) ?? [] }] : [],
+  const events = animations.flatMap((animation) =>
+    "clip" in animation
+      ? (eventTimes(animation, timing, fps) ?? []).map((start) => ({ name: animation.clip, start }))
+      : [],
   );
-  return (time: number): NodeState["clip"] => {
-    let latest: { name: string; start: number } | undefined;
-    for (const { name, times } of found) {
-      const start = times[lastBefore(times, time)];
-      if (start !== undefined && (!latest || start > latest.start)) latest = { name, start };
-    }
-    return latest && { name: latest.name, time: Math.max(0, time - latest.start) };
+  // At the same moment, the animation that comes last in the scene wins.
+  const starts = new Map(events.map((event) => [event.start, event]));
+  const sorted = [...starts.values()].sort((a, b) => a.start - b.start);
+  const times = sorted.map(({ start }) => start);
+  return (time: number): Pick<NodeState, "clip" | "clipBefore"> => {
+    const last = lastBefore(times, time);
+    const at = (index: number) => {
+      const event = sorted[index];
+      return event && { name: event.name, time: Math.max(0, time - event.start) };
+    };
+    const [clip, clipBefore] = [at(last), at(last - 1)];
+    return { ...(clip ? { clip } : {}), ...(clipBefore ? { clipBefore } : {}) };
   };
 }
 
@@ -121,6 +141,8 @@ function prepareNode(node: SceneNode, scene: Scene, timing: TimingMap | null) {
   const values = new Map(
     own.flatMap((a) => (a.property ? [[a.property, animated(a, timing, scene.fps)] as const] : [])),
   );
+  // A directional light shines from its position to the origin, so it cannot start there.
+  const start = node.space === "2d" ? [0, 0] : node.kind === "directional" ? [2, 4, 3] : [0, 0, 0];
   const clipAt = clips(own, timing, scene.fps);
   return (time: number, format: Format): NodeState => {
     const layout = scene.framing[format]?.nodes[node.id];
@@ -128,10 +150,7 @@ function prepareNode(node: SceneNode, scene: Scene, timing: TimingMap | null) {
       (values.get(property)?.(time) ?? still) as T;
     const state: NodeState = {
       id: node.id,
-      position: value(
-        "position",
-        layout?.position ?? node.position ?? (node.space === "2d" ? [0, 0] : [0, 0, 0]),
-      ),
+      position: value("position", layout?.position ?? node.position ?? start),
       rotation: value("rotation", node.rotation ?? [0, 0, 0]),
       // The layout's scale multiplies, so a pulse keeps its strength in both formats.
       scale: value("scale", node.scale ?? 1) * (layout?.scale ?? 1),
@@ -140,9 +159,8 @@ function prepareNode(node: SceneNode, scene: Scene, timing: TimingMap | null) {
     };
     if (["shape", "text", "light"].includes(node.type)) state.color = value("color", node.color ?? "#ffffff");
     if (node.type === "light") state.intensity = value("intensity", node.intensity ?? 1);
-    const clip = clipAt(time);
-    if (clip) state.clip = clip;
-    return state;
+    if (node.idle) state.idle = { name: node.idle, time };
+    return Object.assign(state, clipAt(time));
   };
 }
 
@@ -150,10 +168,10 @@ function prepareNode(node: SceneNode, scene: Scene, timing: TimingMap | null) {
 export function prepare(scene: Scene, timing: TimingMap | null) {
   const nodes = scene.nodes.map((node) => prepareNode(node, scene, timing));
   return (time: number, format: Format): SceneState => {
-    const camera = scene.framing[format]?.camera;
+    const camera = scene.framing[format]?.camera ?? CAMERA;
     return {
       background: scene.background,
-      ...(camera ? { camera } : {}),
+      camera,
       nodes: nodes.map((stateAt) => stateAt(time, format)),
     };
   };

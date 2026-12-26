@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { readCharacter } from "./character.js";
 import {
   type FieldPath,
   FieldReader,
@@ -45,6 +46,8 @@ export interface SceneNode {
   textSize?: number;
   align?: "left" | "center" | "right";
   src?: string;
+  /** The clip a character repeats while no other clip plays. */
+  idle?: string;
   kind?: "ambient" | "directional" | "point";
   intensity?: number;
 }
@@ -94,7 +97,7 @@ const NODE_FIELDS: Record<NodeType, string[]> = {
   shape: ["shape", "size", "color"],
   text: ["text", "textSize", "color", "align"],
   image: ["src", "size"],
-  character: ["src"],
+  character: ["src", "idle"],
   light: ["kind", "intensity", "color"],
   group: [],
 };
@@ -122,29 +125,52 @@ const IMAGES: Record<string, (bytes: Buffer) => boolean> = {
 };
 const CHARACTERS: typeof IMAGES = { ".glb": (bytes) => starts(bytes, "glTF") };
 
-/** Checks an asset's type, size and first bytes. Reading a character in full belongs to the renderer. */
-async function checkAsset(root: string, src: string, type: NodeType, reader: FieldReader, at: FieldPath) {
+/** Checks an asset's type, size and content. Returns the names of a character's clips. */
+async function checkAsset(
+  root: string,
+  src: string,
+  type: NodeType,
+  reader: FieldReader,
+  at: FieldPath,
+): Promise<string[] | undefined> {
   const types = type === "image" ? IMAGES : CHARACTERS;
   const limit = type === "image" ? 20 : 100;
   const accepted = `Use a ${Object.keys(types).join(", ")} file up to ${limit} MB.`;
   const matches = types[path.extname(src).toLowerCase()];
-  const unsupported = (message: string) => reader.add(at, message, accepted, "ASSET_UNSUPPORTED");
+  const unsupported = (message: string, hint = accepted) => {
+    reader.add(at, message, hint, "ASSET_UNSUPPORTED");
+    return undefined;
+  };
   if (!matches) return unsupported(`${quote(src)} is not a supported ${type} file.`);
   const missing = { code: "ASSET_MISSING", hint: "Check the file name." } as const;
   const absolute = await resolveInside(root, src, reader, at, missing);
-  if (!absolute) return;
+  if (!absolute) return undefined;
   const file = await fs.open(absolute);
   try {
     if ((await file.stat()).size > limit * MB) return unsupported(`${quote(src)} is too large.`);
     const { buffer } = await file.read(Buffer.alloc(12), 0, 12, 0);
-    if (!matches(buffer)) unsupported(`The content of ${quote(src)} does not match its file type.`);
+    if (!matches(buffer)) return unsupported(`The content of ${quote(src)} does not match its file type.`);
+    if (type !== "character") return undefined;
+    const result = readCharacter(await fs.readFile(absolute));
+    if ("problem" in result) return unsupported(`${quote(src)} ${result.problem}`, result.hint);
+    return result.clips;
   } finally {
     await file.close();
   }
 }
 
-async function readNodes(root: string, from: Fields, reader: FieldReader): Promise<SceneNode[]> {
+interface ReadNodes {
+  nodes: SceneNode[];
+  /** The clips of each character whose file can be used. */
+  clips: Map<string, string[]>;
+  /** Nodes whose file cannot be used, with the reason. */
+  broken: Map<string, Issue[]>;
+}
+
+async function readNodes(root: string, from: Fields, reader: FieldReader): Promise<ReadNodes> {
   const nodes: SceneNode[] = [];
+  const clips: ReadNodes["clips"] = new Map();
+  const broken: ReadNodes["broken"] = new Map();
   const places = new Map<string, FieldPath>();
   for (const [i, value] of reader.array(from, "nodes", []).entries()) {
     const at = ["nodes", i];
@@ -196,13 +222,24 @@ async function readNodes(root: string, from: Fields, reader: FieldReader): Promi
     } else if (type === "image" || type === "character") {
       node.src = reader.string(item, "src", at, 500, true);
       if (type === "image") node.size = reader.vector(item, "size", at, 2);
-      if (node.src) await checkAsset(root, node.src, type, reader, [...at, "src"]);
+      if (type === "character") node.idle = reader.string(item, "idle", at, 100);
+      if (node.src) {
+        const before = reader.issues.length;
+        const names = await checkAsset(root, node.src, type, reader, [...at, "src"]);
+        if (reader.issues.length > before) broken.set(id, reader.issues.splice(before));
+        if (names) clips.set(id, names);
+        if (names && node.idle) checkClip(node.idle, names, [...at, "idle"], reader);
+      }
     }
     places.set(id, at);
     nodes.push(node);
   }
   checkParents(nodes, places, reader);
-  return nodes;
+  return { nodes, clips, broken };
+}
+
+function checkClip(name: string, names: string[], at: FieldPath, reader: FieldReader) {
+  if (!names.includes(name)) reader.add(at, `Unknown clip ${quote(name)}.`, suggest(name, names));
 }
 
 function checkParents(nodes: SceneNode[], places: Map<string, FieldPath>, reader: FieldReader) {
@@ -421,9 +458,20 @@ export interface LoadedScene {
   scene: Scene;
   timing: TimingMap | null;
   warnings: Issue[];
+  /** Why nodes were left out. Always empty without `skipBroken`. */
+  skipped: Issue[];
 }
 
-async function readScene(root: string, absolute: string): Promise<LoadedScene> {
+export interface LoadOptions {
+  /** Open the scene without the images and characters that cannot be used, instead of failing. */
+  skipBroken?: boolean;
+}
+
+async function readScene(
+  root: string,
+  absolute: string,
+  { skipBroken = false }: LoadOptions = {},
+): Promise<LoadedScene> {
   const file = relativeTo(root, absolute);
   const { data, lineOf } = await readYaml(absolute, file, "SCENE_INVALID");
   const reader = new FieldReader("SCENE_INVALID", file, lineOf);
@@ -436,12 +484,17 @@ async function readScene(root: string, absolute: string): Promise<LoadedScene> {
 
   const fps = reader.number(from, "fps", [], { min: 1, max: 60, integer: true }) ?? 30;
   const background = reader.color(from, "background", []) ?? "#000000";
-  const nodes = await readNodes(root, from, reader);
+  const { nodes, clips, broken } = await readNodes(root, from, reader);
+  const skipped = [...broken.values()].flat();
+  if (!skipBroken) reader.issues.push(...skipped);
   const placed: { animation: Animation; at: FieldPath }[] = [];
   for (const [i, value] of reader.array(from, "animations", []).entries()) {
     const at = ["animations", i];
     const animation = readAnimation(value, at, nodes, reader);
-    if (animation) placed.push({ animation, at });
+    if (!animation) continue;
+    placed.push({ animation, at });
+    const names = clips.get(animation.node);
+    if ("clip" in animation && names) checkClip(animation.clip, names, [...at, "clip"], reader);
   }
   const framing = readFraming(from, nodes, reader);
 
@@ -499,7 +552,13 @@ async function readScene(root: string, absolute: string): Promise<LoadedScene> {
     file,
     path: `framing.${format}`,
   }));
-  return { scene: { version: 1, duration, fps, background, nodes, animations, framing }, timing, warnings };
+  const usable = nodes.filter((node) => !broken.has(node.id));
+  return {
+    scene: { version: 1, duration, fps, background, nodes: usable, animations, framing },
+    timing,
+    warnings,
+    skipped: skipBroken ? skipped : [],
+  };
 }
 
 /** A finished animation keeps its last value, so two of them on one value would always compete. */
@@ -538,7 +597,7 @@ function checkParts(
 }
 
 /** Loads one scene: the given file, or the first scene of a project. Throws `MotionError` with every mistake. */
-export async function loadScene(input: string): Promise<LoadedScene> {
+export async function loadScene(input: string, options?: LoadOptions): Promise<LoadedScene> {
   const { root, scenes, issues } = await locate(input);
   if (issues.length) throw new MotionError(issues);
   if (!scenes[0]) {
@@ -552,7 +611,7 @@ export async function loadScene(input: string): Promise<LoadedScene> {
       },
     ]);
   }
-  return readScene(root, scenes[0]);
+  return readScene(root, scenes[0], options);
 }
 
 export interface CheckResult {

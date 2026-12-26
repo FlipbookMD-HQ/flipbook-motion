@@ -2,9 +2,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { loadScene, type Scene, type SceneNode } from "../src/index.js";
+import { loadScene, type Scene, type SceneNode, type TimingMap } from "../src/index.js";
 import { find, useBrowser } from "./browser.js";
-import { project } from "./helpers.js";
+import { project, robot } from "./helpers.js";
 
 const { open, requests } = useBrowser();
 const scene = (nodes: Partial<SceneNode>[], more: Partial<Scene> = {}): Scene => ({
@@ -145,24 +145,155 @@ describe("2D drawing", () => {
   });
 });
 
+const assets = async () => ({ "assets/robot.glb": await robot() });
+
+describe("3D drawing", () => {
+  const camera = { position: [0, 0, 5], lookAt: [0, 0, 0], fov: 2 * Math.atan(1 / 5) * (180 / Math.PI) };
+  // This camera shows two meters from top to bottom.
+  const view = { "9x16": { camera, nodes: {} } };
+  const bright: Partial<SceneNode> = { type: "light", space: "3d", kind: "ambient", intensity: Math.PI };
+
+  it("shows shapes in meters, with near ones in front and 2D over them", async () => {
+    const plane = { shape: "plane", space: "3d" } as const;
+    const { draw } = await open(
+      scene(
+        [
+          rect({ size: [0.2, 0.2], color: "#0000ff" }),
+          rect({ ...plane, size: [1, 1, 1], position: [0, 0, 0] }),
+          rect({ ...plane, size: [4, 4, 1], position: [0, 0, -1], color: "#00ff00" }),
+          bright,
+        ],
+        { framing: view },
+      ),
+    );
+    const frame = await draw(0);
+    const near = (color: number[], wanted: number[]) =>
+      expect(Math.max(...color.map((value, i) => Math.abs(value - wanted[i]!)))).toBeLessThanOrEqual(2);
+    near(frame.at(0, 0), [0, 0, 255]);
+    near(frame.at(0.5, 0), [255, 0, 0]);
+    near(frame.at(0, 0.8), [0, 255, 0]);
+    expect(find(frame, isRed)).toMatchObject({
+      width: expect.closeTo(160, -0.5),
+      height: expect.closeTo(160, -0.5),
+    });
+  });
+
+  it("lights, fades and hides", async () => {
+    const ball: Partial<SceneNode> = { shape: "sphere", space: "3d", color: "#ffffff" };
+    const level = async (nodes: Partial<SceneNode>[]) =>
+      (await (await open(scene(nodes, { framing: view, background: "#000000" }))).draw(0)).at(0, 0)[0]!;
+    const light = (intensity: number) => ({ ...bright, intensity });
+    expect(await level([ball])).toBeGreaterThan(100);
+    expect(await level([ball, light(0)])).toBe(0);
+    expect(await level([ball, light(2)])).toBeGreaterThan(await level([ball, light(0.5)]));
+    const faded = await level([{ ...ball, opacity: 0.5 }, bright]);
+    expect(Math.abs(faded - 128)).toBeLessThanOrEqual(2);
+    expect(await level([{ ...ball, visible: false }, bright])).toBe(0);
+  });
+});
+
+describe("characters", () => {
+  const hero = (animations: object[], more: Partial<SceneNode> = {}) =>
+    scene([{ type: "character", space: "3d", src: "assets/robot.glb", scale: 0.42, ...more }], {
+      animations: animations.map((item) => ({
+        node: "n0",
+        source: "beat",
+        every: 1,
+        offset: 0,
+        ...item,
+      })) as [],
+    });
+  const beats = (...times: number[]): TimingMap => ({
+    version: 1,
+    duration: 4,
+    audio: { file: "track.wav", sampleRate: 48000, sha256: "" },
+    beats: times.map((time, index) => ({ index, time, bar: 0, beat: index })),
+    notes: [],
+    energy: { rate: 1, mix: [], parts: {} },
+  });
+  const isRobot = (r: number, _: number, b: number) => r > b + 40;
+  const show = async (film: Scene, timing: TimingMap | null = null) =>
+    open(film, timing, { images: await assets() });
+
+  it("appears with its materials", async () => {
+    const { draw } = await show(hero([]));
+    expect(find(await draw(0), isRobot).count).toBeGreaterThan(1500);
+    const faded = await show(hero([], { opacity: 0 }));
+    expect(find(await faded.draw(0), isRobot).count).toBe(0);
+  });
+
+  it("starts a clip on its beats, and again on the next", async () => {
+    const jump = hero([{ clip: "Jump" }], { idle: "Idle" });
+    const { draw } = await show(jump, beats(1, 2.5));
+    const top = async (time: number) => find(await draw(time), isRobot).top;
+    const still = await top(0.9);
+    // Higher on the screen is a smaller number.
+    expect(await top(1.35)).toBeLessThan(still - 15);
+    expect(Math.abs((await top(2.4)) - still)).toBeLessThanOrEqual(6);
+    expect(await top(2.85)).toBeLessThan(still - 15);
+  });
+
+  it("blends from one movement to the next without a jump", async () => {
+    const film = hero(
+      [
+        { clip: "Wave", offset: 0, every: 2 },
+        { clip: "Jump", offset: 1, every: 2 },
+      ],
+      { idle: "Idle" },
+    );
+    const { draw } = await show(film, beats(0.5, 1.3));
+    const difference = async (a: number, b: number) => {
+      const [one, two] = [(await draw(a)).data, (await draw(b)).data];
+      return one.reduce((sum, value, i) => sum + Number(Math.abs(value - two[i]!) > 30), 0);
+    };
+    const wholeMove = await difference(0.4, 1.29);
+    for (const change of [0.5, 1.3]) {
+      expect(await difference(change - 0.002, change + 0.002)).toBeLessThan(wholeMove / 10);
+    }
+  });
+
+  it("shows the same pose at a time, whatever was drawn before", async () => {
+    const film = hero(
+      [
+        { clip: "Wave", every: 2 },
+        { clip: "Jump", every: 2, offset: 1 },
+      ],
+      { idle: "Dance" },
+    );
+    const times = [0, 0.52, 0.9, 1.33, 1.6, 2.04, 3.9];
+    const first = await show(film, beats(0.5, 1.3, 2));
+    const frames = [];
+    for (const time of times) frames.push((await first.draw(time)).data);
+    const second = await show(film, beats(0.5, 1.3, 2));
+    for (const i of [6, 2, 4, 0, 5, 1, 3]) {
+      expect((await second.draw(times[i]!)).data.equals(frames[i]!), `time ${times[i]}`).toBe(true);
+    }
+    expect(new Set(frames.map((frame) => frame.toString("base64"))).size).toBe(times.length);
+  });
+
+  it("names a character that cannot be loaded", async () => {
+    await expect(open(hero([]))).rejects.toThrow('The character "assets/robot.glb" could not be loaded.');
+  });
+});
+
 describe("the starter", () => {
   it("moves on the beat", async () => {
     const { scene: starter, timing } = await loadScene(await project());
-    const { draw } = await open(starter, timing);
+    const { draw } = await open(starter, timing, { width: 540, height: 960, images: await assets() });
     const size = async (time: number) =>
       find(await draw(time), (r, g, b) => r === 0x7c && g === 0x9c && b === 0xff).width;
     const [before, onBeat, after] = [await size(14 / 30), await size(0.5), await size(0.9)];
     expect(onBeat).toBeGreaterThan(before * 1.25);
-    expect(after).toBeCloseTo(45, -0.5);
+    expect(after).toBeCloseTo(32, -0.5);
   });
 
   it("draws the same frames in any order", async () => {
     const { scene: starter, timing } = await loadScene(await project());
     const times = [0, 0.1, 0.5, 0.8, 1.7, 3, 7.9];
-    const forward = await open(starter, timing);
+    const forward = await open(starter, timing, { images: await assets() });
     const frames = [];
     for (const time of times) frames.push((await forward.draw(time)).data);
-    const other = await open(starter, timing);
+    const other = await open(starter, timing, { images: await assets() });
     for (const i of [3, 6, 0, 5, 1, 4, 2]) {
       expect((await other.draw(times[i]!)).data.equals(frames[i]!), `time ${times[i]}`).toBe(true);
     }
@@ -170,7 +301,7 @@ describe("the starter", () => {
   });
 
   it("loads nothing from the internet", async () => {
-    expect(new Set(requests)).toEqual(new Set(["/", "/player.js", "/assets/a.png"]));
+    expect(new Set(requests)).toEqual(new Set(["/", "/player.js", "/assets/a.png", "/assets/robot.glb"]));
     const text = await fs.readFile(path.join(await project(), "main.scene.yml"), "utf8");
     expect(text).not.toMatch(/three|mesh|webgl/i);
   });

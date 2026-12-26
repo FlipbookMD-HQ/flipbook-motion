@@ -7,60 +7,94 @@ timing: build/beats.json
 background: "#0b1020"
 
 nodes:
-  # The mix glows behind everything.
-  - { id: glow, type: shape, space: 2d, shape: circle, size: [1.5, 1.5], color: "#16203f" }
+  # Robot by Tomás Laulhé, changed by Don McCurdy. License: CC0 1.0 (free for any use).
+  - { id: robot, type: character, space: 3d, src: assets/robot.glb, scale: 0.42, idle: Idle }
 
-  # The bass is a ring: a circle with a darker one on top.
-  - { id: bass, type: shape, space: 2d, shape: circle, size: [1.1, 1.1], color: "#5566d6" }
-  - { id: hole, type: shape, space: 2d, shape: circle, size: [0.98, 0.98], color: "#0f1730" }
+  # The bass moves the ring on the floor, and the kick the disc inside it.
+  - {
+      id: bass,
+      type: shape,
+      space: 3d,
+      shape: sphere,
+      position: [0, -0.06, 0],
+      size: [3.0, 0.04, 3.0],
+      color: "#5566d6",
+    }
+  - {
+      id: ground,
+      type: shape,
+      space: 3d,
+      shape: sphere,
+      position: [0, -0.04, 0],
+      size: [2.7, 0.04, 2.7],
+      color: "#141d3a",
+    }
+  - {
+      id: kick,
+      type: shape,
+      space: 3d,
+      shape: sphere,
+      position: [0, -0.02, 0],
+      size: [1.7, 0.04, 1.7],
+      color: "#7c9cff",
+    }
 
-  # Four squares turn slowly. Each string note makes them jump.
-  - { id: orbit, type: group, space: 2d }
-  - { id: strings, type: group, space: 2d, parent: orbit }
+  # Four boxes circle the robot. Each string note makes them jump outward.
+  - { id: orbit, type: group, space: 3d, position: [0, 1, 0] }
+  - { id: strings, type: group, space: 3d, parent: orbit }
   - {
       id: s1,
       type: shape,
-      space: 2d,
+      space: 3d,
       parent: strings,
-      shape: rect,
-      position: [0.76, 0],
-      size: [0.11, 0.11],
+      shape: box,
+      position: [1.35, -0.2, 0],
+      size: [0.2, 0.2, 0.2],
       color: "#70d49a",
     }
   - {
       id: s2,
       type: shape,
-      space: 2d,
+      space: 3d,
       parent: strings,
-      shape: rect,
-      position: [0, 0.76],
-      size: [0.11, 0.11],
+      shape: box,
+      position: [0, -0.2, 1.35],
+      size: [0.2, 0.2, 0.2],
       color: "#70d49a",
     }
   - {
       id: s3,
       type: shape,
-      space: 2d,
+      space: 3d,
       parent: strings,
-      shape: rect,
-      position: [-0.76, 0],
-      size: [0.11, 0.11],
+      shape: box,
+      position: [-1.35, -0.2, 0],
+      size: [0.2, 0.2, 0.2],
       color: "#70d49a",
     }
   - {
       id: s4,
       type: shape,
-      space: 2d,
+      space: 3d,
       parent: strings,
-      shape: rect,
-      position: [0, -0.76],
-      size: [0.11, 0.11],
+      shape: box,
+      position: [0, -0.2, -1.35],
+      size: [0.2, 0.2, 0.2],
       color: "#70d49a",
     }
 
-  # The kick is in the middle, with the bell inside it.
-  - { id: kick, type: shape, space: 2d, shape: circle, size: [0.5, 0.5], color: "#7c9cff" }
-  - { id: bell, type: shape, space: 2d, shape: circle, size: [0.3, 0.3], color: "#ffd166", opacity: 0 }
+  - { id: sun, type: light, space: 3d, kind: directional, position: [2, 4, 3], intensity: 2.5 }
+  - { id: sky, type: light, space: 3d, kind: ambient, intensity: 1.2 }
+  # The bell lights the robot from the side.
+  - {
+      id: bell,
+      type: light,
+      space: 3d,
+      kind: point,
+      position: [-1.5, 2.2, 1.5],
+      color: "#ffd166",
+      intensity: 0,
+    }
 
   # The snare flashes two bars, and the hi-hat a thin line.
   - { id: snare, type: group, space: 2d }
@@ -71,7 +105,7 @@ nodes:
       parent: snare,
       shape: rect,
       position: [0, 0.94],
-      size: [1.4, 0.05],
+      size: [1.4, 0.04],
       color: "#ff6b8b",
     }
   - {
@@ -81,7 +115,7 @@ nodes:
       parent: snare,
       shape: rect,
       position: [0, -0.94],
-      size: [1.4, 0.05],
+      size: [1.4, 0.04],
       color: "#ff6b8b",
     }
   - {
@@ -89,11 +123,10 @@ nodes:
       type: shape,
       space: 2d,
       shape: rect,
-      position: [0, -0.8],
+      position: [0, -0.86],
       size: [0.8, 0.012],
       color: "#f3f6ff",
     }
-
   - {
       id: title,
       type: text,
@@ -105,12 +138,14 @@ nodes:
     }
 
 animations:
-  - { target: glow.scale, on: energy, part: mix, from: 0.85, to: 1.25 }
-  - { target: bass.scale, on: energy, part: bass, from: 0.9, to: 1.08 }
-  - { target: orbit.rotation, keys: [{ time: 0, value: [0, 0, 0] }, { time: 15, value: [0, 0, -180] }] }
-  - { target: strings.scale, on: note, part: strings, from: 1.12, to: 1, length: 0.25, ease: out }
-  - { target: kick.scale, on: note, part: kick, from: 1.5, to: 1, length: 0.3, ease: out }
-  - { target: bell.opacity, on: note, part: bell, from: 1, to: 0, length: 0.6, ease: out }
+  - { target: robot, clip: Wave, on: beat, every: 1000, offset: 2 }
+  - { target: robot, clip: Jump, on: note, part: kick }
+  - { target: robot, clip: ThumbsUp, on: note, part: last-low }
+  - { target: bass.scale, on: energy, part: bass, from: 0.9, to: 1.1 }
+  - { target: kick.scale, on: note, part: kick, from: 1.6, to: 1, length: 0.35, ease: out }
+  - { target: orbit.rotation, keys: [{ time: 0, value: [0, 45, 0] }, { time: 15, value: [0, 405, 0] }] }
+  - { target: strings.scale, on: note, part: strings, from: 1.15, to: 1, length: 0.25, ease: out }
+  - { target: bell.intensity, on: note, part: bell, from: 14, to: 0, length: 0.6, ease: out }
   - { target: snare.opacity, on: note, part: snare, from: 1, to: 0, length: 0.3, ease: out }
   - { target: hat.opacity, on: note, part: hat, from: 1, to: 0.1, length: 0.08 }
   # The title arrives with the last chord and fades with it.
@@ -118,12 +153,11 @@ animations:
 
 framing:
   "9x16":
+    camera: { position: [0, 1.7, 7.5], lookAt: [0, 0.95, 0], fov: 40 }
     nodes:
-      title: { position: [0, 0.68] }
+      title: { position: [0, 0.62] }
       hat: { position: [0, -0.62] }
   "16x9":
+    camera: { position: [0, 1.6, 5.6], lookAt: [0, 0.95, 0], fov: 36 }
     nodes:
       title: { position: [0, 0.84] }
-      glow: { scale: 0.9 }
-      orbit: { scale: 0.8 }
-      hat: { position: [0, -0.86] }
