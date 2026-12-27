@@ -1,6 +1,9 @@
+import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { createProject } from "./create.js";
 import { spawn } from "node:child_process";
+import type { Quality } from "./encoder.js";
+import { exportScene } from "./export.js";
 import { formatIssue, type Issue, MotionError } from "./issues.js";
 import { startPreview } from "./preview.js";
 import { checkProject, type Format, FORMATS } from "./scene.js";
@@ -11,6 +14,8 @@ Usage:
   flipbook motion new <folder> [--title <text>]
   flipbook motion check [path] [--json]
   flipbook motion preview [path] [--format 9x16|16x9] [--port <number>] [--no-open]
+  flipbook motion export [path] [--format 9x16|16x9|all] [--fps <number>]
+                         [--quality high|small] [--output <folder>] [--json]
 
 path is a project folder or a .scene.yml file. It defaults to the current folder.`;
 
@@ -101,6 +106,69 @@ async function preview(args: string[], { out, err }: Output): Promise<number> {
   return 0;
 }
 
+async function exportVideos(args: string[], { out, err }: Output): Promise<number> {
+  const { values, positionals } = parse(args, {
+    format: { type: "string" },
+    fps: { type: "string" },
+    quality: { type: "string" },
+    output: { type: "string" },
+    json: { type: "boolean" },
+  });
+  if (positionals.length > 1) throw usage("Export one path at a time.");
+  const format = (values.format ?? "all") as Format | "all";
+  if (format !== "all" && !FORMATS.includes(format)) throw usage("The format must be 9x16, 16x9 or all.");
+  const quality = (values.quality ?? "high") as Quality;
+  if (!["high", "small"].includes(quality)) throw usage("The quality must be high or small.");
+  const fps = values.fps === undefined ? undefined : Number(values.fps);
+  if (fps !== undefined && !(Number.isInteger(fps) && fps >= 1 && fps <= 60)) {
+    throw usage("The fps must be a whole number from 1 to 60.");
+  }
+  if (values.output === "") throw usage("Give a folder after --output.");
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  for (const signal of signals) process.on(signal, cancel);
+  const start = performance.now();
+  try {
+    const result = await exportScene(positionals[0] ?? ".", {
+      formats: format === "all" ? undefined : [format],
+      fps,
+      quality,
+      outputDir: values.output as string | undefined,
+      signal: controller.signal,
+      onProgress({ format, done, total }) {
+        const quarter = (frames: number) => Math.floor((frames / total) * 4);
+        if (quarter(done) > quarter(done - 1)) err(`  ${format}: ${quarter(done) * 25}%`);
+      },
+    });
+    const { files } = result;
+    const cancelled: Issue = {
+      code: "CANCELLED",
+      message: "The export was cancelled.",
+      hint: "No unfinished video was kept. Run the command again to start over.",
+    };
+    const errors = result.cancelled ? [cancelled] : result.errors;
+    const warnings = result.cancelled ? [] : result.warnings;
+    const ok = !errors.length;
+    if (values.json) {
+      out(JSON.stringify({ ok, files, warnings, errors }, null, 2));
+    } else {
+      for (const warning of warnings) err(`  Warning ${formatIssue(warning)}`);
+      for (const error of errors) err(`  Error ${formatIssue(error)}`);
+      if (files.length) {
+        const seconds = Math.round((performance.now() - start) / 1000);
+        out(`\n  Flipbook Motion: ${files.length} video(s) exported in ${seconds} s\n`);
+        for (const file of files) out(`  ${path.relative("", file)}`);
+        out("");
+      }
+    }
+    return result.cancelled ? 130 : ok ? 0 : 1;
+  } finally {
+    for (const signal of signals) process.off(signal, cancel);
+  }
+}
+
 /** Runs `flipbook motion <args>` and returns the exit code. The flipbook CLI calls this. */
 export async function main(
   args: string[],
@@ -111,6 +179,7 @@ export async function main(
     if (command === "new") return await create(rest, output);
     if (command === "check") return await check(rest, output);
     if (command === "preview") return await preview(rest, output);
+    if (command === "export") return await exportVideos(rest, output);
     if (!command || ["help", "--help", "-h"].includes(command)) {
       output.out(HELP);
       return 0;

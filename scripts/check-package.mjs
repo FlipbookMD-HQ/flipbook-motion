@@ -7,13 +7,20 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+// The Chromium on this computer belongs to the locked version of Playwright.
+const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8"));
+const playwright = lock.packages["node_modules/playwright"].version;
 const dir = mkdtempSync(path.join(tmpdir(), "motion-package-"));
 const run = (command, args, cwd) =>
   execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 try {
   run("npm", ["pack", "--pack-destination", dir], root);
   writeFileSync(path.join(dir, "package.json"), '{"private":true}\n');
-  run("npm", ["install", "--no-audit", "--no-fund", `./flipbook-md-motion-${version}.tgz`], dir);
+  run(
+    "npm",
+    ["install", "--no-audit", "--no-fund", `./flipbook-md-motion-${version}.tgz`, `playwright@${playwright}`],
+    dir,
+  );
   writeFileSync(
     path.join(dir, "use.mjs"),
     `import { readFile } from "node:fs/promises";
@@ -32,6 +39,8 @@ const headers = { cookie: page.headers.get("set-cookie").split(";")[0] };
 const script = await fetch(new URL("/preview.js", url), { headers });
 if (!script.ok || !(await script.text()).includes("/player.js")) throw new Error("The preview page is missing");
 await close();
+if (await main(["export", "my video", "--format", "9x16", "--fps", "1"])) throw new Error("export failed");
+await readFile("my video/build/main-9x16.mp4");
 `,
   );
   console.log(run(process.execPath, ["use.mjs"], dir));
