@@ -9,15 +9,19 @@
 Motion runs through the `flipbook` command:
 
 ```sh
+npm install -g flipbook-md @flipbook-md/score @flipbook-md/motion
 flipbook motion new my-video
 flipbook motion check my-video
 ```
+
+[Your first video](docs/first-video.md) goes from an empty folder to a video with your own music in a deck.
 
 A project is a folder of plain files:
 
 | File               | What it is                                        |
 | ------------------ | ------------------------------------------------- |
 | `project.yml`      | Title and list of scenes                          |
+| `track.score.yml`  | The music, for `flipbook score export`            |
 | `main.scene.yml`   | Objects, animations and framing for 9:16 and 16:9 |
 | `build/beats.json` | Beats, notes and energy of the track              |
 | `build/track.wav`  | The track                                         |
@@ -112,7 +116,7 @@ An animation changes one value of one node:
 
 Beats and notes start on the nearest frame, so even a very short one is seen. Before its first event, an animation rests at `to`. Only one animation can change each value; to combine two, put the node in a group and animate both.
 
-[examples/proof](examples/proof) is a 15-second scene with a robot, in which almost every movement comes from its track.
+[examples/proof](examples/proof) is a 15-second scene with a robot, in which almost every movement comes from its track. [examples/deck](examples/deck) shows it in a slide.
 
 ## Develop
 

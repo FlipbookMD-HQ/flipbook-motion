@@ -25,6 +25,10 @@ describe("createProject", () => {
     const { scene, timing } = await loadScene(dir);
     expect(scene).toMatchObject({ duration: 8, fps: 30 });
     expect(timing?.beats).toHaveLength(16);
+    // The music can be changed too: the project names the score that its track was made from.
+    expect(await fs.readFile(path.join(dir, "project.yml"), "utf8")).toContain("score: track.score.yml");
+    const score = await fs.readFile(path.join(dir, "track.score.yml"), "utf8");
+    for (const part of Object.keys(timing!.energy.parts)) expect(score).toContain(`id: ${part}\n`);
   });
 
   it("uses an existing empty folder", async () => {
