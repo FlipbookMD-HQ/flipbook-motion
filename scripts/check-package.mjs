@@ -21,6 +21,9 @@ try {
     ["install", "--no-audit", "--no-fund", `./flipbook-md-motion-${version}.tgz`, `playwright@${playwright}`],
     dir,
   );
+  for (const file of ["LICENSE", "THIRD-PARTY.md", "starter/ASSETS.md"]) {
+    readFileSync(path.join(dir, "node_modules/@flipbook-md/motion", file));
+  }
   writeFileSync(
     path.join(dir, "use.mjs"),
     `import { readFile } from "node:fs/promises";

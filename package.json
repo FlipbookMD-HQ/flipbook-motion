@@ -1,9 +1,20 @@
 {
   "name": "@flipbook-md/motion",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "2D/3D animation and video export for Flipbook.",
-  "license": "UNLICENSED",
+  "keywords": [
+    "flipbook",
+    "animation",
+    "video",
+    "threejs",
+    "motion-graphics",
+    "cli"
+  ],
+  "homepage": "https://github.com/FlipbookMD-HQ/flipbook-motion",
+  "bugs": {
+    "url": "https://github.com/FlipbookMD-HQ/flipbook-motion/issues"
+  },
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/FlipbookMD-HQ/flipbook-motion.git"
@@ -59,5 +70,8 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
