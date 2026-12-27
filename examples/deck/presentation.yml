@@ -1,0 +1,6 @@
+title: Made with math
+theme: midnight
+slides:
+  - slides/01-intro.md
+  - slides/02-video.md
+  - slides/03-how.md

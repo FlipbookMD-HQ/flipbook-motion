@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@flipbook-md/core": "^0.24.0",
     "@fontsource/inter": "^6.0.0",
     "@types/node": "^22.20.8",
     "@types/three": "^0.188.0",

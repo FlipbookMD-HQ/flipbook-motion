@@ -8,7 +8,13 @@ import { PROJECT_FILE } from "./project.js";
 
 // Both dist/ and src/ sit beside starter/.
 const STARTER = fileURLToPath(new URL("../starter/", import.meta.url));
-const FILES = ["main.scene.yml", "assets/robot.glb", "build/track.wav", "build/beats.json"];
+const FILES = [
+  "main.scene.yml",
+  "track.score.yml",
+  "assets/robot.glb",
+  "build/track.wav",
+  "build/beats.json",
+];
 
 /** Creates the working example. The folder must be new or empty; nothing is ever overwritten. */
 export async function createProject(
@@ -33,7 +39,7 @@ export async function createProject(
   try {
     firstCreated = await fs.mkdir(root, { recursive: true });
     if ((await fs.readdir(root)).length) throw taken();
-    const project = { version: 1, title: name, scenes: ["main.scene.yml"] };
+    const project = { version: 1, title: name, scenes: ["main.scene.yml"], score: "track.score.yml" };
     const save = async (file: string, data: string | Buffer) => {
       const target = path.join(root, file);
       await fs.mkdir(path.dirname(target), { recursive: true });
