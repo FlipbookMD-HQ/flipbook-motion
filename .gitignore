@@ -6,3 +6,5 @@ dist/
 /player/
 /demo/
 examples/*/build/
+examples/deck/assets/
+examples/deck/dist/
