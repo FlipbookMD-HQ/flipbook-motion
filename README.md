@@ -2,7 +2,7 @@
 
 2D/3D animation and video export for Flipbook, driven by the timing of a music track.
 
-**Status:** early development. It can create and check projects, and draw 2D and 3D scenes, with rigged characters, that follow a track. You can preview them with sound. Video export comes next.
+**Status:** early development. It can create and check projects, and draw 2D and 3D scenes, with rigged characters, that follow a track. You can preview them with sound and export finished vertical and horizontal videos.
 
 ## Use
 
@@ -36,6 +36,21 @@ The scene opens in your browser with its track. Press Play or Space, drag the sl
 The picture follows the sound. On a slow computer the preview skips frames, but the exported video has all of them.
 
 The preview runs only on your computer, and its address holds a secret that is new each time. Use `--port` to choose a port and `--no-open` to only print the address.
+
+## Export
+
+```bash
+flipbook motion export                       # both videos, in build/
+flipbook motion export --format 9x16         # only the vertical one
+flipbook motion export --quality small       # a smaller file, for a deck or a message
+```
+
+You get `main-9x16.mp4` (1080×1920) and `main-16x9.mp4` (1920×1080): H.264 video with the track as AAC sound, ready to publish. A scene without a track gives a silent video. `--fps` changes the frames per second, and `--output` the folder.
+
+- Export needs ffmpeg and Chromium. If one is missing, the message has the command that installs it.
+- Every frame is drawn, also on a slow computer. The same project gives the same video each time on the same computer and version.
+- A video appears only when it is finished. If you cancel with Ctrl+C or something fails, the earlier videos stay as they were.
+- A Flipbook deck accepts videos up to 64 MB. The export warns you about larger ones.
 
 ## Scenes
 
@@ -105,7 +120,7 @@ Needs Node 22 or newer.
 
 ```sh
 npm install
-npx playwright install chromium   # once, for the drawing tests
+npx playwright install chromium   # once, for the drawing tests; the export tests also need ffmpeg
 npm run lint && npm run typecheck && npm test
 npm run test:package   # builds, packs, installs in an empty folder and runs
 npm run cli -- preview examples/proof   # any command, from this repo; build first, and export the track
