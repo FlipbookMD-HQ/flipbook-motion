@@ -459,7 +459,7 @@ export interface LoadedScene {
   timing: TimingMap | null;
   warnings: Issue[];
   /** Absolute paths of the files that the scene uses. */
-  sources: { root: string; audio: string | null; assets: Record<string, string> };
+  sources: { root: string; scene: string; audio: string | null; assets: Record<string, string> };
   /** Why nodes were left out. Always empty without `skipBroken`. */
   skipped: Issue[];
 }
@@ -572,6 +572,7 @@ async function readScene(
     warnings,
     sources: {
       root,
+      scene: absolute,
       audio,
       assets: Object.fromEntries(usable.flatMap(({ src }) => (src ? [[src, path.resolve(root, src)]] : []))),
     },
