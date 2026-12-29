@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { type Browser, chromium } from "playwright";
+import type { Browser } from "playwright";
 import { EncoderError, hasFfmpeg, type Quality, startEncoder } from "./encoder.js";
 import { quote } from "./fields.js";
 import { errorCode, type Issue, type IssueCode, MotionError } from "./issues.js";
@@ -50,6 +50,8 @@ const firstLine = (error: unknown) =>
     .replace(/^page\.\w+: (Error: )?/, "");
 
 async function launch(): Promise<Browser> {
+  // Loaded only here, because it takes half a second and only an export needs it.
+  const { chromium } = await import("playwright");
   try {
     return await chromium.launch({
       // Without this, Chromium draws without the graphics card on a Mac.

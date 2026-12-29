@@ -2,8 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as browser from "../src/browser.js";
-import { checkProject, inspectFile, loadScene, trackOf } from "../src/index.js";
-import { readTiming } from "../src/timing.js";
+import { checkProject, inspectFile, loadScene } from "../src/index.js";
 import { project, robot, run, tempDir } from "./helpers.js";
 
 /** Checks a project, and its scene once more as Studio's page does. Both must say the same. */
@@ -25,8 +24,7 @@ async function check(files: Record<string, string | Buffer>) {
 async function parseInPage(dir: string, file: string) {
   const text = await fs.readFile(path.join(dir, file), "utf8");
   const found = await Promise.all(browser.filesOf(text).map((use) => inspectFile(dir, use)));
-  const music = found.find(({ type, problem }) => type === "timing" && !problem);
-  const track = music && trackOf((await readTiming(dir, path.join(dir, music.src))).timing);
+  const track = found.find(({ type }) => type === "timing")?.track;
   // What arrives in a page went through JSON.
   const known = JSON.parse(JSON.stringify({ file, files: found, track: track ?? null })) as browser.Known;
   return browser.parseScene(text, known);
