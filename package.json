@@ -1,6 +1,6 @@
 {
   "name": "@flipbook-md/motion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "2D/3D animation and video export for Flipbook.",
   "keywords": [
     "flipbook",
