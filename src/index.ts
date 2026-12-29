@@ -15,7 +15,6 @@ export {
   type LoadedScene,
   type LoadOptions,
   loadScene,
-  trackOf,
 } from "./load.js";
 export * from "./browser.js";
 export type { TimingMap } from "./timing.js";

@@ -98,6 +98,8 @@ export interface FileUse {
 export interface FileInfo extends FileUse {
   /** The clips of a character. */
   clips?: string[];
+  /** The music in a timing file. */
+  track?: Track;
   /** Why it cannot be used. With `file`, the mistake is inside that file. */
   problem: Issue | null;
 }

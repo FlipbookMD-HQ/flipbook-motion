@@ -64,7 +64,14 @@ function onField(reader: FieldReader): Issue {
   return { code, message, hint };
 }
 
-/** Looks at one file that a scene names. */
+/** The parts and length that a scene can follow. */
+const trackOf = (timing: TimingMap): Track => ({
+  duration: timing.duration,
+  notes: [...new Set(timing.notes.map((note) => note.part))],
+  energy: Object.keys(timing.energy.parts),
+});
+
+/** Looks at one file that a scene names, and says what is in it or why it cannot be used. */
 export const inspectFile = async (root: string, { src, type }: FileUse): Promise<FileInfo> =>
   type === "timing" ? (await inspectTiming(root, src)).info : checkAsset(root, src, type);
 
@@ -75,19 +82,13 @@ async function inspectTiming(root: string, src: string) {
   const found = await resolveInside(root, src, reader, [], missing);
   if (!found) return { info: { ...info, problem: onField(reader) }, timing: null, audio: null };
   try {
-    return { info, ...(await readTiming(root, found)) };
+    const { timing, audio } = await readTiming(root, found);
+    return { info: { ...info, track: trackOf(timing) }, timing, audio };
   } catch (error) {
     if (!(error instanceof MotionError)) throw error;
     return { info: { ...info, problem: error.issues[0]! }, timing: null, audio: null };
   }
 }
-
-/** The parts and length that a scene can follow. */
-export const trackOf = (timing: TimingMap): Track => ({
-  duration: timing.duration,
-  notes: [...new Set(timing.notes.map((note) => note.part))],
-  energy: Object.keys(timing.energy.parts),
-});
 
 export interface LoadedScene {
   scene: Scene;
@@ -109,9 +110,9 @@ async function readScene(root: string, absolute: string, options: LoadOptions = 
   const { info, timing, audio } = used
     ? await inspectTiming(root, used.src)
     : { info: null, timing: null, audio: null };
-  const files = info ? [info] : [];
+  const files: FileInfo[] = info ? [info] : [];
   for (const { src, type } of uses) if (type !== "timing") files.push(await checkAsset(root, src, type));
-  const result = parseScene(text, { file, files, track: timing && trackOf(timing) }, options);
+  const result = parseScene(text, { file, files, track: info?.track ?? null }, options);
   if (!result.scene) throw new MotionError(result.issues);
   const { scene, warnings, skipped } = result;
   const assets = scene.nodes.flatMap(({ src }) => (src ? [[src, path.resolve(root, src)]] : []));
