@@ -25,6 +25,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
     "./cli": {
       "types": "./dist/cli.d.ts",
       "default": "./dist/cli.js"
@@ -42,7 +46,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsup && npm run build:player",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsup && npm run build:player",
     "build:player": "tsup --silent --config tsup.player.config.ts",
     "test": "npm run build:player && vitest run",
     "cli": "node -e \"import('./dist/cli.js').then(async ({ main }) => (process.exitCode = await main(process.argv.slice(1))))\" --",
