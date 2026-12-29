@@ -131,3 +131,7 @@ npm run cli -- preview examples/proof   # any command, from this repo; build fir
 ```
 
 The plan is in the `flipbook-plan` repo, starting at `stories/US-50`.
+
+## License
+
+[MIT](LICENSE). Work by others that is included here: [THIRD-PARTY.md](THIRD-PARTY.md) and [starter/ASSETS.md](starter/ASSETS.md).
