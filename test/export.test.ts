@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { type Browser, chromium } from "playwright";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DECK_LIMIT, sizeWarning } from "../src/export.js";
-import { exportScene } from "../src/index.js";
+import { checkExport, exportScene } from "../src/index.js";
 import { openStage } from "../src/stage.js";
 import { project, robot, run, tempDir } from "./helpers.js";
 
@@ -217,11 +217,20 @@ describe("export", { timeout: 60_000 }, () => {
         },
       ],
     });
+    expect(await checkExport()).toMatchObject([
+      { code: "CHROMIUM_MISSING", hint: expect.stringMatching(/^Run: npx playwright/) },
+    ]);
     process.env.PATH = await tempDir();
+    // Both at once, so that a user can install everything in one go.
+    expect((await checkExport()).map(({ code }) => code)).toEqual(["FFMPEG_MISSING", "CHROMIUM_MISSING"]);
     await expect(exportScene(dir)).rejects.toMatchObject({
       issues: [{ code: "FFMPEG_MISSING", hint: expect.stringContaining("install ffmpeg") }],
     });
     expect(await listing(dir)).toEqual(STARTER_FILES);
+  });
+
+  it("needs nothing more when everything is installed", async () => {
+    expect(await checkExport()).toEqual([]);
   });
 
   it("checks the scene and the options first", async () => {

@@ -76,6 +76,15 @@ try {
   }, text);
   if (issues.length !== 1 || issues[0].hint !== 'Did you mean "lead"?' || !issues[0].line)
     throw new Error("The browser entry gives other answers: " + JSON.stringify(issues));
+  const picked = await page.evaluate(async () => {
+    const { createStage } = await import("@flipbook-md/motion/browser");
+    const stage = await createStage(document.createElement("canvas"), { format: "16x9", fileUrl: String });
+    const node = { id: "square", type: "shape", space: "2d", shape: "rect" };
+    const scene = { version: 1, duration: 1, fps: 30, background: "#000000", nodes: [node], animations: [], framing: {} };
+    await stage.load(scene, null);
+    return stage.pick(0.5, 0.5);
+  });
+  if (picked[0] !== "square") throw new Error("The stage does not draw");
 } finally {
   await browser.close();
 }

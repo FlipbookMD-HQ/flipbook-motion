@@ -1,32 +1,10 @@
-import { deflateSync, crc32 } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { SceneNode } from "../src/index.js";
 import { find, isLight, isRed, scene, useBrowser } from "./browser.js";
+import { png } from "./helpers.js";
 
 const { open, requests } = useBrowser();
 const rect = (more: Partial<SceneNode>): Partial<SceneNode> => ({ shape: "rect", color: "#ff0000", ...more });
-
-/** A PNG with a red left half and a green right half. */
-function png(width: number, height: number): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
-    size.writeUInt32BE(data.length);
-    sum.writeUInt32BE(crc32(body));
-    return Buffer.concat([size, body, sum]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const row = [
-    0,
-    ...Array.from({ length: width }, (_, x) => (x < width / 2 ? [255, 0, 0] : [0, 255, 0])).flat(),
-  ];
-  const rows = Buffer.concat(Array.from({ length: height }, () => Buffer.from(row)));
-  const parts = [chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))];
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), ...parts]);
-}
 
 describe("2D drawing", () => {
   it("shows exact colors, with later nodes on top", async () => {
