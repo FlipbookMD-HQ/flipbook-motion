@@ -1,11 +1,11 @@
 import type { Issue } from "../issues.js";
 import type { PreviewState } from "../preview.js";
 import type { Format } from "../scene.js";
+import { SIZES } from "../sizes.js";
 import { SoundClock } from "./clock.js";
 import type { createPlayer as CreatePlayer } from "./index.js";
 
 type Player = Awaited<ReturnType<typeof CreatePlayer>>;
-const SIZES: Record<Format, [number, number]> = { "9x16": [1080, 1920], "16x9": [1920, 1080] };
 
 const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const main = find("main");

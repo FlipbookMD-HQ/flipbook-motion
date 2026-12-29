@@ -118,6 +118,22 @@ Beats and notes start on the nearest frame, so even a very short one is seen. Be
 
 [examples/proof](examples/proof) is a 15-second scene with a robot, in which almost every movement comes from its track. [examples/deck](examples/deck) shows it in a slide.
 
+## In a web page
+
+`@flipbook-md/motion/browser` has what an editor needs, with Three.js inside. It reads no files itself:
+
+```js
+import { createStage, parseScene } from "@flipbook-md/motion/browser";
+
+const stage = await createStage(canvas, { format: "9x16", fileUrl: (src) => `/files/${src}` });
+const { problems } = await stage.load(scene, timing); // `timing` is the content of beats.json, or null
+stage.draw(1.5); // any moment, in seconds
+stage.pick(0.5, 0.5); // the nodes in the middle, the front one first
+stage.dispose();
+```
+
+`load` can be called again after every change: files that stay the same are not loaded again. It draws the same picture as an export. The page's rules must allow `blob:` in `img-src` and `connect-src`, and `data:` in `font-src`.
+
 ## Develop
 
 Needs Node 22 or newer.
