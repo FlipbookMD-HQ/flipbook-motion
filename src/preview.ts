@@ -9,7 +9,8 @@ import { isInside } from "./files.js";
 import { errorCode, type Issue, MotionError } from "./issues.js";
 import { previewPage } from "./page.js";
 import { locate } from "./project.js";
-import { type Format, loadScene, type Scene } from "./scene.js";
+import { loadScene } from "./load.js";
+import type { Format, Scene } from "./scene.js";
 import type { TimingMap } from "./timing.js";
 
 export interface PreviewUpdate {

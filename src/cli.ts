@@ -6,7 +6,8 @@ import type { Quality } from "./encoder.js";
 import { exportScene } from "./export.js";
 import { formatIssue, type Issue, MotionError } from "./issues.js";
 import { startPreview } from "./preview.js";
-import { checkProject, type Format, FORMATS } from "./scene.js";
+import { checkProject } from "./load.js";
+import { type Format, FORMATS } from "./scene.js";
 
 const HELP = `Flipbook Motion
 

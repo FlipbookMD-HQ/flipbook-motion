@@ -1,11 +1,13 @@
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { type Browser, chromium } from "playwright";
+import type { Browser } from "playwright";
 import { EncoderError, hasFfmpeg, type Quality, startEncoder } from "./encoder.js";
 import { quote } from "./fields.js";
 import { errorCode, type Issue, type IssueCode, MotionError } from "./issues.js";
-import { type Format, FORMATS, type LoadedScene, loadScene } from "./scene.js";
+import { type LoadedScene, loadScene } from "./load.js";
+import { type Format, FORMATS } from "./scene.js";
+import { SIZES } from "./sizes.js";
 import { openStage } from "./stage.js";
 
 export interface ExportOptions {
@@ -26,7 +28,6 @@ export type ExportResult =
   | { cancelled?: false; files: string[]; warnings: Issue[]; errors: Issue[] }
   | { cancelled: true; files: string[] };
 
-const SIZES: Record<Format, [width: number, height: number]> = { "9x16": [1080, 1920], "16x9": [1920, 1080] };
 /** The largest video that a Flipbook deck accepts. */
 export const DECK_LIMIT = 64 * 1024 * 1024;
 /** Each version of Playwright needs its own Chromium, so name the version that is installed here. */
@@ -41,6 +42,12 @@ const FFMPEG_INSTALL =
       ? "winget install ffmpeg"
       : "sudo apt install ffmpeg";
 
+const NO_FFMPEG: Issue = {
+  code: "FFMPEG_MISSING",
+  message: "Export needs ffmpeg.",
+  hint: `Run: ${FFMPEG_INSTALL}`,
+};
+
 const problem = (code: IssueCode, message: string, hint: string) =>
   new MotionError([{ code, message, hint }]);
 const firstLine = (error: unknown) =>
@@ -49,6 +56,8 @@ const firstLine = (error: unknown) =>
     .replace(/^page\.\w+: (Error: )?/, "");
 
 async function launch(): Promise<Browser> {
+  // Loaded only here, because it takes half a second and only an export needs it.
+  const { chromium } = await import("playwright");
   try {
     return await chromium.launch({
       // Without this, Chromium draws without the graphics card on a Mac.
@@ -68,6 +77,23 @@ async function launch(): Promise<Browser> {
     }
     throw problem("CHROMIUM_MISSING", `Chromium could not start: ${firstLine(error)}`, CHROMIUM_INSTALL);
   }
+}
+
+/** What is missing for an export. Empty when everything is ready. */
+export async function checkExport(): Promise<Issue[]> {
+  // Starting Chromium is the only sure way to know that it works.
+  const chromium = launch().then(
+    async (browser) => {
+      await browser.close().catch(() => {});
+      return [];
+    },
+    (error: unknown) => {
+      if (error instanceof MotionError) return error.issues;
+      throw error;
+    },
+  );
+  const [ffmpeg, issues] = await Promise.all([hasFfmpeg(), chromium]);
+  return [...(ffmpeg ? [] : [NO_FFMPEG]), ...issues];
 }
 
 const writeFailed = (dir: string, reason: string) =>
@@ -167,9 +193,7 @@ export async function exportScene(input: string, options: ExportOptions = {}): P
     // Find every problem before the slow work starts.
     const loaded = await loadScene(input);
     if (fps !== undefined) loaded.scene.fps = fps;
-    if (!(await hasFfmpeg())) {
-      throw problem("FFMPEG_MISSING", "Export needs ffmpeg.", `Run: ${FFMPEG_INSTALL}`);
-    }
+    if (!(await hasFfmpeg())) throw new MotionError([NO_FFMPEG]);
     const { scene, sources } = loaded;
     browser = await launch();
     signal?.addEventListener("abort", stop, { once: true });

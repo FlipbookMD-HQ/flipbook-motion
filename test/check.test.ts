@@ -1,10 +1,34 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkProject, loadScene } from "../src/index.js";
+import * as browser from "../src/browser.js";
+import { checkProject, inspectFile, loadScene } from "../src/index.js";
 import { project, robot, run, tempDir } from "./helpers.js";
 
-const check = async (files: Record<string, string | Buffer>) => checkProject(await project(files));
+/** Checks a project, and its scene once more as Studio's page does. Both must say the same. */
+async function check(files: Record<string, string | Buffer>) {
+  const dir = await project(files);
+  const result = await checkProject(dir);
+  const file = "main.scene.yml";
+  if (result.files.includes(file)) {
+    const own = (issue: browser.Issue) => issue.file !== "project.yml";
+    const { issues, warnings } = await parseInPage(dir, file);
+    expect({ issues, warnings }).toEqual({
+      issues: result.errors.filter(own),
+      warnings: result.warnings,
+    });
+  }
+  return result;
+}
+/** The page gets the text of the scene, and what the server found out about its files. */
+async function parseInPage(dir: string, file: string) {
+  const text = await fs.readFile(path.join(dir, file), "utf8");
+  const found = await Promise.all(browser.filesOf(text).map((use) => inspectFile(dir, use)));
+  const track = found.find(({ type }) => type === "timing")?.track;
+  // What arrives in a page went through JSON.
+  const known = JSON.parse(JSON.stringify({ file, files: found, track: track ?? null })) as browser.Known;
+  return browser.parseScene(text, known);
+}
 const FRAMING = 'framing: { "9x16": {}, "16x9": {} }\n';
 /** A silent scene: no track is needed. */
 const scene = (rest: string) => ({ "main.scene.yml": `version: 1\nduration: 5\n${FRAMING}${rest}` });
@@ -334,5 +358,72 @@ describe("timing", () => {
     expect((await checkProject(dir)).errors).toEqual([
       expect.objectContaining({ path: "animations[4].part", hint: 'Did you mean "lead"?' }),
     ]);
+  });
+});
+
+describe("the scene reader for pages", () => {
+  const TEXT = `version: 1
+duration: track
+timing: build/beats.json
+nodes:
+  - { id: dot, type: shape, space: 2d, shape: circle }
+  - { id: logo, type: image, space: 2d, src: a.png }
+animations: [{ target: dot.scale, on: note, part: lead, from: 1, to: 2, length: 1 }]
+${FRAMING}`;
+  const file = "main.scene.yml";
+  const logo: browser.FileInfo = { src: "a.png", type: "image", problem: null };
+  const track: browser.Track = { duration: 12, notes: ["lead"], energy: ["lead", "voice"] };
+
+  it("follows the open song, also before it was exported", () => {
+    const { scene, issues } = browser.parseScene(TEXT, { file, files: [logo], track });
+    expect(issues).toEqual([]);
+    expect(scene).toMatchObject({ duration: 12, animations: [{ source: "note", part: "lead" }] });
+  });
+
+  it("knows which parts play notes and which only have energy", () => {
+    const parse = (text: string) => browser.parseScene(text, { file, files: [logo], track }).issues;
+    expect(parse(TEXT.replace("part: lead", "part: voice"))).toEqual([
+      expect.objectContaining({ path: "animations[0].part", line: 7, hint: "Use one of: lead." }),
+    ]);
+    expect(
+      parse(TEXT.replace("on: note, part: lead", "on: energy, part: voice").replace(", length: 1", "")),
+    ).toEqual([]);
+  });
+
+  it("opens a scene without the files that are missing or damaged", () => {
+    const damaged = { code: "ASSET_UNSUPPORTED", message: "It is damaged.", hint: "Export it." } as const;
+    for (const [files, code] of [
+      [[], "ASSET_MISSING"],
+      [[{ ...logo, problem: damaged }], "ASSET_UNSUPPORTED"],
+    ] as const) {
+      const at = { code, path: "nodes[1].src", line: 6, file };
+      expect(browser.parseScene(TEXT, { file, files, track }).issues).toEqual([expect.objectContaining(at)]);
+      const { scene, skipped } = browser.parseScene(TEXT, { file, files, track }, { skipBroken: true });
+      expect(scene?.nodes.map(({ id }) => id)).toEqual(["dot"]);
+      expect(skipped).toEqual([expect.objectContaining(at)]);
+    }
+  });
+
+  it("reads a scene without music, and leaves the length open when the song is not known", () => {
+    const silent = `version: 1\nduration: 5\n${FRAMING}`;
+    expect(browser.parseScene(silent, { file, files: [], track: null }).scene?.duration).toBe(5);
+    const open = browser.parseScene(TEXT, { file, files: [logo], track: null });
+    expect([open.issues, open.scene?.duration]).toEqual([[], 0]);
+  });
+
+  it("names the files of a scene, even when it has mistakes", () => {
+    expect(browser.filesOf(TEXT)).toEqual([
+      { src: "a.png", type: "image" },
+      { src: "build/beats.json", type: "timing" },
+    ]);
+    expect(browser.filesOf(`${TEXT}oops: 1\n`)).toHaveLength(2);
+    for (const text of ["", "a: [1", "nodes: 3", "nodes: [null, 1, { type: image, src: 5 }]"]) {
+      expect(browser.filesOf(text)).toEqual([]);
+    }
+  });
+
+  it("refuses a text that is too large", () => {
+    const { issues } = browser.parseScene(`#${"é".repeat(600_000)}`, { file, files: [], track: null });
+    expect(issues).toEqual([expect.objectContaining({ message: "The file is too large." })]);
   });
 });
