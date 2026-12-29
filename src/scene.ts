@@ -91,7 +91,7 @@ export interface Scene {
   framing: Partial<Record<Format, Framing>>;
 }
 
-const MAX_SECONDS = 60;
+const MAX_SECONDS = 300;
 const COMMON = ["id", "type", "space", "parent", "position", "rotation", "scale", "opacity", "visible"];
 const NODE_FIELDS: Record<NodeType, string[]> = {
   shape: ["shape", "size", "color"],

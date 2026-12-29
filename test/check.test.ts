@@ -11,6 +11,39 @@ const scene = (rest: string) => ({ "main.scene.yml": `version: 1\nduration: 5\n$
 const png = Buffer.from("89504e470d0a1a0a0000000d", "hex");
 const glb = await robot();
 
+describe("the longest scene", () => {
+  const keys = (time: number) =>
+    `nodes: [{ id: dot, type: shape, space: 2d, shape: circle }]
+animations: [{ target: dot.scale, keys: [{ time: 0, value: 1 }, { time: ${time}, value: 2 }] }]
+`;
+  const long = (duration: number | string, rest = "") => ({
+    "main.scene.yml": `version: 1\nduration: ${duration}\n${FRAMING}${rest}`,
+  });
+  /** The starter's scene, with the length of its track changed. */
+  const withTrack = async (duration: number) => {
+    const dir = await project(long("track", "timing: build/beats.json\n"));
+    const file = path.join(dir, "build/beats.json");
+    const timing = JSON.parse(await fs.readFile(file, "utf8")) as { duration: number };
+    await fs.writeFile(file, JSON.stringify({ ...timing, duration }));
+    return checkProject(dir);
+  };
+
+  it("is 300 seconds, for a number, a key and a track", async () => {
+    expect((await check(long(300, keys(300)))).errors).toEqual([]);
+    expect((await withTrack(300)).errors).toEqual([]);
+  });
+
+  it.each([
+    ["a number", () => check(long(301)), "duration"],
+    ["a key", () => check(long(300, keys(301))), "animations[0].keys[1].time"],
+    ["a track", () => withTrack(301), "duration"],
+  ])("names the limit for %s", async (_name, result, field) => {
+    expect((await result()).errors).toEqual([
+      expect.objectContaining({ path: field, hint: expect.stringContaining("at most 300") }),
+    ]);
+  });
+});
+
 describe("project.yml", () => {
   it("reports every mistake with file, line, field and fix", async () => {
     const { ok, errors } = await check({
