@@ -47,6 +47,41 @@ await readFile("my video/build/main-9x16.mp4");
 `,
   );
   console.log(run(process.execPath, ["use.mjs"], dir));
+  // The browser entry in a real page, with nothing but the installed files.
+  writeFileSync(
+    path.join(dir, "page.mjs"),
+    `import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+const root = "http://package.test/";
+const imports = {
+  "@flipbook-md/motion/browser": "/node_modules/@flipbook-md/motion/dist/browser.js",
+  yaml: "/node_modules/yaml/browser/index.js",
+};
+const html = '<script type="importmap">' + JSON.stringify({ imports }) + "</script>";
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage();
+  await page.route(root + "**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+    await route.fulfill({ contentType: "text/javascript", body: await readFile("." + pathname) });
+  });
+  await page.goto(root);
+  const text = (await readFile("my video/main.scene.yml", "utf8")).replace("part: lead", "part: leed");
+  const { issues } = await page.evaluate(async (text) => {
+    const { filesOf, parseScene } = await import("@flipbook-md/motion/browser");
+    const files = filesOf(text).map((use) => ({ ...use, clips: ["Idle", "Wave", "Jump"], problem: null }));
+    const track = { duration: 15, notes: ["lead"], energy: ["lead"] };
+    return parseScene(text, { file: "main.scene.yml", files, track });
+  }, text);
+  if (issues.length !== 1 || issues[0].hint !== 'Did you mean "lead"?' || !issues[0].line)
+    throw new Error("The browser entry gives other answers: " + JSON.stringify(issues));
+} finally {
+  await browser.close();
+}
+`,
+  );
+  run(process.execPath, ["page.mjs"], dir);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

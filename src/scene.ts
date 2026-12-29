@@ -1,6 +1,3 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import { readCharacter } from "./character.js";
 import {
   type FieldPath,
   FieldReader,
@@ -11,10 +8,11 @@ import {
   quote,
   suggest,
 } from "./fields.js";
-import { readYaml, relativeTo, resolveInside } from "./files.js";
 import { type Issue, MotionError } from "./issues.js";
-import { locate, type Project } from "./project.js";
-import { readTiming, type TimingMap } from "./timing.js";
+import { parseYaml } from "./yaml.js";
+
+// Reads and checks the text of a scene. Nothing here uses Node, so Studio's page runs the same checks
+// as the command line. `load.ts` finds the files.
 
 export const FORMATS = ["9x16", "16x9"] as const;
 export type Format = (typeof FORMATS)[number];
@@ -91,6 +89,35 @@ export interface Scene {
   framing: Partial<Record<Format, Framing>>;
 }
 
+/** A file that a scene names. */
+export interface FileUse {
+  src: string;
+  type: "image" | "character" | "timing";
+}
+/** What was found out about it. */
+export interface FileInfo extends FileUse {
+  /** The clips of a character. */
+  clips?: string[];
+  /** Why it cannot be used. With `file`, the mistake is inside that file. */
+  problem: Issue | null;
+}
+/** The music that a scene follows. */
+export interface Track {
+  /** Seconds. */
+  duration: number;
+  /** The parts that play notes, and the parts with energy. */
+  notes: readonly string[];
+  energy: readonly string[];
+}
+export interface Known {
+  /** The name of the scene's file, for the messages. */
+  file: string;
+  /** Images and characters that are not listed count as missing. */
+  files: readonly FileInfo[];
+  /** Null when there is no music, or when it is not known. */
+  track: Track | null;
+}
+
 const MAX_SECONDS = 300;
 const COMMON = ["id", "type", "space", "parent", "position", "rotation", "scale", "opacity", "visible"];
 const NODE_FIELDS: Record<NodeType, string[]> = {
@@ -113,52 +140,6 @@ function propertiesOf(type: NodeType): string[] {
   ];
 }
 
-const MB = 1024 * 1024;
-const starts = (bytes: Buffer, text: string, at = 0) =>
-  bytes.toString("latin1", at, at + text.length) === text;
-const isJpeg = (bytes: Buffer) => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-const IMAGES: Record<string, (bytes: Buffer) => boolean> = {
-  ".png": (bytes) => starts(bytes, "\x89PNG"),
-  ".jpg": isJpeg,
-  ".jpeg": isJpeg,
-  ".webp": (bytes) => starts(bytes, "RIFF") && starts(bytes, "WEBP", 8),
-};
-const CHARACTERS: typeof IMAGES = { ".glb": (bytes) => starts(bytes, "glTF") };
-
-/** Checks an asset's type, size and content. Returns the names of a character's clips. */
-async function checkAsset(
-  root: string,
-  src: string,
-  type: NodeType,
-  reader: FieldReader,
-  at: FieldPath,
-): Promise<string[] | undefined> {
-  const types = type === "image" ? IMAGES : CHARACTERS;
-  const limit = type === "image" ? 20 : 100;
-  const accepted = `Use a ${Object.keys(types).join(", ")} file up to ${limit} MB.`;
-  const matches = types[path.extname(src).toLowerCase()];
-  const unsupported = (message: string, hint = accepted) => {
-    reader.add(at, message, hint, "ASSET_UNSUPPORTED");
-    return undefined;
-  };
-  if (!matches) return unsupported(`${quote(src)} is not a supported ${type} file.`);
-  const missing = { code: "ASSET_MISSING", hint: "Check the file name." } as const;
-  const absolute = await resolveInside(root, src, reader, at, missing);
-  if (!absolute) return undefined;
-  const file = await fs.open(absolute);
-  try {
-    if ((await file.stat()).size > limit * MB) return unsupported(`${quote(src)} is too large.`);
-    const { buffer } = await file.read(Buffer.alloc(12), 0, 12, 0);
-    if (!matches(buffer)) return unsupported(`The content of ${quote(src)} does not match its file type.`);
-    if (type !== "character") return undefined;
-    const result = readCharacter(await fs.readFile(absolute));
-    if ("problem" in result) return unsupported(`${quote(src)} ${result.problem}`, result.hint);
-    return result.clips;
-  } finally {
-    await file.close();
-  }
-}
-
 interface ReadNodes {
   nodes: SceneNode[];
   /** The clips of each character whose file can be used. */
@@ -167,7 +148,7 @@ interface ReadNodes {
   broken: Map<string, Issue[]>;
 }
 
-async function readNodes(root: string, from: Fields, reader: FieldReader): Promise<ReadNodes> {
+function readNodes(from: Fields, files: readonly FileInfo[], reader: FieldReader): ReadNodes {
   const nodes: SceneNode[] = [];
   const clips: ReadNodes["clips"] = new Map();
   const broken: ReadNodes["broken"] = new Map();
@@ -224,11 +205,16 @@ async function readNodes(root: string, from: Fields, reader: FieldReader): Promi
       if (type === "image") node.size = reader.vector(item, "size", at, 2);
       if (type === "character") node.idle = reader.string(item, "idle", at, 100);
       if (node.src) {
-        const before = reader.issues.length;
-        const names = await checkAsset(root, node.src, type, reader, [...at, "src"]);
-        if (reader.issues.length > before) broken.set(id, reader.issues.splice(before));
-        if (names) clips.set(id, names);
-        if (names && node.idle) checkClip(node.idle, names, [...at, "idle"], reader);
+        const file = files.find(({ src, type: own }) => src === node.src && own === type);
+        const problem = file ? file.problem : missingAsset(node.src);
+        if (problem) {
+          const before = reader.issues.length;
+          reader.add([...at, "src"], problem.message, problem.hint, problem.code);
+          broken.set(id, reader.issues.splice(before));
+        } else if (file?.clips) {
+          clips.set(id, file.clips);
+          if (node.idle) checkClip(node.idle, file.clips, [...at, "idle"], reader);
+        }
       }
     }
     places.set(id, at);
@@ -237,6 +223,12 @@ async function readNodes(root: string, from: Fields, reader: FieldReader): Promi
   checkParents(nodes, places, reader);
   return { nodes, clips, broken };
 }
+
+const missingAsset = (src: string): Issue => ({
+  code: "ASSET_MISSING",
+  message: `${quote(src)} was not found.`,
+  hint: "Check the file name.",
+});
 
 function checkClip(name: string, names: string[], at: FieldPath, reader: FieldReader) {
   if (!names.includes(name)) reader.add(at, `Unknown clip ${quote(name)}.`, suggest(name, names));
@@ -454,28 +446,55 @@ function readFraming(from: Fields, nodes: SceneNode[], reader: FieldReader): Sce
   return framing;
 }
 
-export interface LoadedScene {
-  scene: Scene;
-  timing: TimingMap | null;
-  warnings: Issue[];
-  /** Absolute paths of the files that the scene uses. */
-  sources: { root: string; scene: string; audio: string | null; assets: Record<string, string> };
-  /** Why nodes were left out. Always empty without `skipBroken`. */
-  skipped: Issue[];
-}
-
-export interface LoadOptions {
-  /** Open the scene without the images and characters that cannot be used, instead of failing. */
+export interface ParseOptions {
+  /** Read the scene without the images and characters that cannot be used, instead of failing. */
   skipBroken?: boolean;
 }
+export type ParsedScene = { warnings: Issue[] } & (
+  | {
+      scene: Scene;
+      issues: [];
+      /** Why nodes were left out. Always empty without `skipBroken`. */
+      skipped: Issue[];
+    }
+  | { scene: null; issues: Issue[]; skipped: [] }
+);
 
-async function readScene(
-  root: string,
-  absolute: string,
-  { skipBroken = false }: LoadOptions = {},
-): Promise<LoadedScene> {
-  const file = relativeTo(root, absolute);
-  const { data, lineOf } = await readYaml(absolute, file, "SCENE_INVALID");
+/** Checks the text of a scene, with the same messages as the command line. Reads no files. */
+export function parseScene(text: string, known: Known, options: ParseOptions = {}): ParsedScene {
+  try {
+    return { ...readScene(text, known, options), issues: [] };
+  } catch (error) {
+    if (!(error instanceof MotionError)) throw error;
+    return { scene: null, issues: error.issues, warnings: [], skipped: [] };
+  }
+}
+
+/** The files that a scene names. Mistakes in the scene are ignored: `parseScene` explains them. */
+export function filesOf(text: string): FileUse[] {
+  let data: unknown;
+  try {
+    ({ data } = parseYaml(text, "", "SCENE_INVALID"));
+  } catch (error) {
+    if (!(error instanceof MotionError)) throw error;
+    return [];
+  }
+  const scene = (data ?? {}) as { nodes?: unknown; timing?: unknown };
+  const uses: FileUse[] = [];
+  const add = (src: unknown, type: FileUse["type"]) => {
+    if (typeof src !== "string" || !src || uses.some((use) => use.src === src && use.type === type)) return;
+    uses.push({ src, type });
+  };
+  for (const node of Array.isArray(scene.nodes) ? (scene.nodes as unknown[]) : []) {
+    const { type, src } = (node ?? {}) as Fields;
+    if (type === "image" || type === "character") add(src, type);
+  }
+  add(scene.timing, "timing");
+  return uses;
+}
+
+function readScene(text: string, { file, files, track }: Known, { skipBroken = false }: ParseOptions) {
+  const { data, lineOf } = parseYaml(text, file, "SCENE_INVALID");
   const reader = new FieldReader("SCENE_INVALID", file, lineOf);
   const from = reader.object(
     data,
@@ -486,7 +505,7 @@ async function readScene(
 
   const fps = reader.number(from, "fps", [], { min: 1, max: 60, integer: true }) ?? 30;
   const background = reader.color(from, "background", []) ?? "#000000";
-  const { nodes, clips, broken } = await readNodes(root, from, reader);
+  const { nodes, clips, broken } = readNodes(from, files, reader);
   const skipped = [...broken.values()].flat();
   if (!skipBroken) reader.issues.push(...skipped);
   const placed: { animation: Animation; at: FieldPath }[] = [];
@@ -500,23 +519,11 @@ async function readScene(
   }
   const framing = readFraming(from, nodes, reader);
 
-  let timing: TimingMap | null = null;
-  let audio: string | null = null;
-  const timingFile = reader.string(from, "timing", [], 500);
-  if (timingFile) {
-    const missing = {
-      code: "TIMING_MISSING",
-      hint: "Export the track with: flipbook score export.",
-    } as const;
-    const found = await resolveInside(root, timingFile, reader, ["timing"], missing);
-    if (found) {
-      try {
-        ({ timing, audio } = await readTiming(root, found));
-      } catch (error) {
-        if (!(error instanceof MotionError)) throw error;
-        reader.issues.push(...error.issues);
-      }
-    }
+  const timing = reader.string(from, "timing", [], 500);
+  if (timing) {
+    const problem = files.find(({ src, type }) => src === timing && type === "timing")?.problem;
+    if (problem?.file) reader.issues.push(problem);
+    else if (problem) reader.add(["timing"], problem.message, problem.hint, problem.code);
   } else if (from.timing == null) {
     const needs = placed.find(({ animation }) => animation.source !== "keys");
     if (needs || from.duration === "track") {
@@ -528,11 +535,11 @@ async function readScene(
       );
     }
   }
-  if (timing) checkParts(placed, timing, reader);
+  if (timing && track) checkParts(placed, track, reader);
   checkConflicts(placed, reader);
   checkLayouts(placed, framing, reader);
 
-  let duration = timing?.duration ?? 0;
+  let duration = (timing && track?.duration) || 0;
   if (from.duration !== "track") {
     if (typeof from.duration === "string") {
       reader.add(
@@ -566,18 +573,8 @@ async function readScene(
     ];
   });
   const usable = nodes.filter((node) => !broken.has(node.id));
-  return {
-    scene: { version: 1, duration, fps, background, nodes: usable, animations, framing },
-    timing,
-    warnings,
-    sources: {
-      root,
-      scene: absolute,
-      audio,
-      assets: Object.fromEntries(usable.flatMap(({ src }) => (src ? [[src, path.resolve(root, src)]] : []))),
-    },
-    skipped: skipBroken ? skipped : [],
-  };
+  const scene: Scene = { version: 1, duration, fps, background, nodes: usable, animations, framing };
+  return { scene, warnings, skipped: skipBroken ? skipped : [] };
 }
 
 /** A finished animation keeps its last value, so two of them on one value would always compete. */
@@ -618,67 +615,13 @@ function checkLayouts(
   }
 }
 
-function checkParts(
-  placed: { animation: Animation; at: FieldPath }[],
-  timing: TimingMap,
-  reader: FieldReader,
-) {
-  const noteParts = [...new Set(timing.notes.map((note) => note.part))];
-  const energyParts = ["mix", ...Object.keys(timing.energy.parts)];
+function checkParts(placed: { animation: Animation; at: FieldPath }[], track: Track, reader: FieldReader) {
+  const energyParts = ["mix", ...track.energy];
   for (const { animation, at } of placed) {
     if (animation.source !== "note" && animation.source !== "energy") continue;
-    const parts = animation.source === "note" ? noteParts : energyParts;
+    const parts = animation.source === "note" ? track.notes : energyParts;
     if (animation.part !== undefined && !parts.includes(animation.part)) {
       reader.add([...at, "part"], `Unknown part ${quote(animation.part)}.`, suggest(animation.part, parts));
     }
   }
-}
-
-/** Loads one scene: the given file, or the first scene of a project. Throws `MotionError` with every mistake. */
-export async function loadScene(input: string, options?: LoadOptions): Promise<LoadedScene> {
-  const { root, scenes, issues } = await locate(input);
-  if (issues.length) throw new MotionError(issues);
-  if (!scenes[0]) {
-    throw new MotionError([
-      {
-        code: "PROJECT_INVALID",
-        message: "The project has no scenes.",
-        hint: "Add a scene to the scenes list.",
-        file: "project.yml",
-        path: "scenes",
-      },
-    ]);
-  }
-  return readScene(root, scenes[0], options);
-}
-
-export interface CheckResult {
-  ok: boolean;
-  project: Project | null;
-  /** Checked scene files, relative to the project folder. */
-  files: string[];
-  errors: Issue[];
-  warnings: Issue[];
-}
-
-/** Checks a whole project, or one scene, and reports the mistakes in every file together. */
-export async function checkProject(input: string): Promise<CheckResult> {
-  const result: CheckResult = { ok: false, project: null, files: [], errors: [], warnings: [] };
-  const collect = (error: unknown) => {
-    if (!(error instanceof MotionError)) throw error;
-    result.errors.push(...error.issues);
-  };
-  try {
-    const { root, project, scenes, issues } = await locate(input);
-    result.project = project;
-    result.errors.push(...issues);
-    for (const scene of scenes) {
-      result.files.push(relativeTo(root, scene));
-      await readScene(root, scene).then(({ warnings }) => result.warnings.push(...warnings), collect);
-    }
-  } catch (error) {
-    collect(error);
-  }
-  result.ok = result.errors.length === 0;
-  return result;
 }

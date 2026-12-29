@@ -5,7 +5,8 @@ import { type Browser, chromium } from "playwright";
 import { EncoderError, hasFfmpeg, type Quality, startEncoder } from "./encoder.js";
 import { quote } from "./fields.js";
 import { errorCode, type Issue, type IssueCode, MotionError } from "./issues.js";
-import { type Format, FORMATS, type LoadedScene, loadScene } from "./scene.js";
+import { type LoadedScene, loadScene } from "./load.js";
+import { type Format, FORMATS } from "./scene.js";
 import { openStage } from "./stage.js";
 
 export interface ExportOptions {
